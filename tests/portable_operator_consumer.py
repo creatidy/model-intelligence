@@ -931,24 +931,47 @@ def _verify_behavioral_conflicts(
         _fail("behavioral-conflict-binding")
 
 
+def _active_notices(cut: _Cut, at: datetime) -> list[Object]:
+    notices = [row for row in cut.groups["notice"].values() if _date(row["effective"]) <= at]
+    suppressed = {row["replaces"] for row in notices}
+    return [row for row in notices if row["id"] not in suppressed and row["action"] == "revocation"]
+
+
+def _freshness(observation: Object, at: datetime) -> str:
+    boundary: str | None = observation["times"]["fresh_until"]
+    return "unknown" if boundary is None else "stale" if at >= _date(boundary) else "bounded"
+
+
+def _verify_behavioral_temporal_facts(facts: Object, cut: _Cut, at: datetime) -> None:
+    # Knowledge describes the whole supplied cut, even rows acquired or effective after `at`.
+    statements = cut.groups["statement"]
+    replaced = {row["replaces"] for row in statements.values()}
+    freshness = {key: _freshness(row, at) for key, row in cut.groups["observation"].items()}
+    expected = {
+        "latest": sorted(f"statement:{key}" for key in statements if key not in replaced),
+        "future": sorted(
+            f"statement:{key}"
+            for key, row in statements.items()
+            if _date(row["effective"]) > at
+            or (row["kind"] == "campaign" and row["interval"] is not None and _date(row["interval"]["start"]) > at)
+        ),
+        "stale": sorted(f"observation:{key}" for key, state in freshness.items() if state == "stale"),
+        "unknown_freshness": sorted(f"observation:{key}" for key, state in freshness.items() if state == "unknown"),
+        "notices": sorted(f"notice:{row['id']}" for row in _active_notices(cut, at)),
+    }
+    if any(facts[key] != refs for key, refs in expected.items()):
+        _fail("behavioral-temporal-binding")
+
+
 def _profile_status(
     cut: _Cut, at: datetime, effective: dict[str, Object], conflicting: set[str]
 ) -> dict[str, tuple[str, str]]:
-    notices = [row for row in cut.groups["notice"].values() if _date(row["effective"]) <= at]
-    suppressed = {row["replaces"] for row in notices}
-    withdrawn = {
-        ref
-        for row in notices
-        if row["id"] not in suppressed and row["action"] == "revocation"
-        for ref in row["targets"]
-    }
+    withdrawn = {ref for row in _active_notices(cut, at) for ref in row["targets"]}
     result: dict[str, tuple[str, str]] = {}
     for key, row in effective.items():
-        fresh_until: str | None = cut.groups["observation"][row["origin"]]["times"]["fresh_until"]
-        stale = fresh_until is not None and at >= _date(fresh_until)
-        freshness = "unknown" if fresh_until is None else "stale" if stale else "bounded"
+        freshness = _freshness(cut.groups["observation"][row["origin"]], at)
         state = "unknown" if row["value"]["value"] is None else "reported"
-        if stale:
+        if freshness == "stale":
             state = "stale"
         if f"statement:{key}" in conflicting:
             state = "conflicting"
@@ -1063,7 +1086,10 @@ def _verify(data: bytes, max_bytes: int, *, behavioral: bool = False) -> tuple[O
             _fail("behavioral-profiles-shape")
         normal = {k: v for k, v in cast(Object, facts).items() if k != "behavioral_profiles"}
         _facts(normal, cut)
-        _profiles(facts["behavioral_profiles"], cut, normal, _date(root["evaluated_at"]))
+        at = _date(root["evaluated_at"])
+        if cut is not None:
+            _verify_behavioral_temporal_facts(normal, cut, at)
+        _profiles(facts["behavioral_profiles"], cut, normal, at)
     else:
         _facts(facts, cut)
     history: Object = _check(

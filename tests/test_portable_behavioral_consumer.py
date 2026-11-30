@@ -692,6 +692,108 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
         self.assertEqual(rejected.disposition, "rejected")
         self.assertIs(rejected.state, result.state)
 
+    def test_temporal_summaries_bind_retained_knowledge_and_effective_time(self) -> None:
+        root, frame, payload, _ = fixture()
+        original: Object = payload["statements"][0]
+        payload["statements"].extend(
+            [
+                dict(original, id="e", origin="unknown", replaces="a", effective=LATER),
+                dict(original, id="f", origin="unknown", replaces="e", effective=LATER),
+                dict(
+                    id="campaign",
+                    kind="campaign",
+                    origin="o",
+                    subject=dict(kind="plan", id="fixture", provider="synthetic", generation="1"),
+                    effective=AT,
+                    replaces=None,
+                    campaign="pending",
+                    interval=dict(start=LATER, end="2026-12-02T11:00:00+00:00"),
+                    conditions=[],
+                    window=None,
+                    value=dict(price=None, quota=None, available=True, rules=None),
+                ),
+            ]
+        )
+        observed: Object = payload["observations"][0]
+        payload["observations"].extend(
+            [
+                dict(observed, id="expired", times=dict(observed["times"], fresh_until=AT)),
+                dict(observed, id="unknown", times=dict(observed["times"], acquired=LATER, fresh_until=None)),
+            ]
+        )
+        for key, target, effective, action, parent in (
+            ("old", "a", AT, "revocation", None),
+            ("active", "a", AT, "revocation", "old"),
+            ("future", "a", LATER, "retraction", "active"),
+            ("retracted", "b", AT, "revocation", None),
+            ("retraction", "b", AT, "retraction", "retracted"),
+        ):
+            payload["notices"].append(
+                dict(
+                    id=key,
+                    origin="o",
+                    targets=[f"statement:{target}"],
+                    effective=effective,
+                    action=action,
+                    reported_critical=True if action == "revocation" else None,
+                    replaces=parent,
+                )
+            )
+        frame["members"].extend(
+            [
+                "statement:campaign",
+                "statement:e",
+                "statement:f",
+                "observation:expired",
+                "observation:unknown",
+                "notice:active",
+                "notice:future",
+                "notice:old",
+                "notice:retracted",
+                "notice:retraction",
+            ]
+        )
+        root["facts"].update(
+            latest=["statement:b", "statement:c", "statement:campaign", "statement:d", "statement:f"],
+            future=["statement:campaign", "statement:e", "statement:f"],
+            stale=["observation:expired"],
+            unknown_freshness=["observation:unknown"],
+            notices=["notice:active"],
+        )
+        first(root)["state"] = "withdrawn"
+        bind(root, frame, payload)
+        data = wire(root)
+        good = receive(None, data, max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(good.disposition, "accepted", good.diagnostics)
+        assert good.state is not None
+        root["history"].update(checkpoint=good.state.cut_sha256, relation="same", projection_changed=False)
+        self.assertEqual(receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True).disposition, "accepted")
+        for key, wrong in (
+            ("latest", ["statement:a", "statement:b", "statement:c", "statement:campaign", "statement:d"]),
+            ("future", ["statement:campaign", "statement:f"]),
+            ("future", ["statement:e", "statement:f"]),
+            ("future", ["statement:b", "statement:campaign", "statement:e", "statement:f"]),
+            ("stale", []),
+            ("stale", ["observation:o"]),
+            ("unknown_freshness", []),
+            ("unknown_freshness", ["observation:o", "observation:unknown"]),
+            ("notices", []),
+            ("notices", ["notice:old"]),
+            ("notices", ["notice:active", "notice:future"]),
+            ("notices", ["notice:active", "notice:retracted"]),
+            ("notices", ["notice:active", "notice:retraction"]),
+        ):
+            bad = deepcopy(root)
+            bad["facts"][key] = wrong
+            for resync in (False, True):
+                with self.subTest(field=key, wrong=wrong, resync=resync):
+                    result = receive(good.state, wire(bad), max_bytes=LIMIT, behavioral=True, resync=resync)
+                    self.assertEqual(
+                        (result.disposition, result.diagnostics), ("rejected", ("behavioral-temporal-binding",))
+                    )
+                    self.assertIs(result.state, good.state)
+                    self.assertEqual(good.state.snapshot, data)
+
     def test_explicit_opt_in_unavailable_and_checkpoint_retention(self) -> None:
         root, frame, payload, _ = fixture()
         legacy = deepcopy(root)

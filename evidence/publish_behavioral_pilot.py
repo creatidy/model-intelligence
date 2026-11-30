@@ -3,17 +3,42 @@
 import argparse
 import hashlib
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import cast
 
 from evidence.behavioral_pilot import CONFIGS, MANIFEST, METHOD, MODEL, REPS, VERSION, replay
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
-from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
+from model_intelligence.contract import (
+    BEHAVIORAL_PAYLOAD_SCHEMA,
+    Applicability,
+    PublicEvidence,
+    SourceNotice,
+    decode_public_evidence,
+)
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.or_bench import seed
 from model_intelligence.producer import publish
 from model_intelligence.publication import CutReference
+
+SELECTOR_PREDECESSOR = "8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895"
+SELECTOR_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:52:42Z")
+SELECTOR_ADJUDICATION_REFERENCE = (
+    "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
+    "c6dee5bd20cf9b39eae698813f39539fdd363ad5/evidence/" + SELECTOR_PREDECESSOR + ".json"
+)
+
+
+def retained_predecessor(digest: str) -> PublicEvidence:
+    schema = BEHAVIORAL_PAYLOAD_SCHEMA
+    return decode_public_evidence(
+        Path(__file__).with_name(f"{digest}.json").read_bytes(),
+        CutReference(1, schema, digest),
+        max_bytes=131072,
+        supported_payload_schemas=frozenset({schema}),
+    )
+
 
 RECEIPT_SHA256 = "b8c5f6b08e550dcf76731cc79881ade38fbb668afd354961ca85618c87bfb886"
 PAPER_RETRIEVED = datetime.fromisoformat("2026-11-30T11:34:51.451007+00:00")
@@ -65,7 +90,7 @@ def _opportunities(receipt: dict[str, object], config: str, metric: str, control
     return Counts(len(outcomes), resolved, outcomes.count(True), len(outcomes) - resolved, len(rows) - len(outcomes), 0)
 
 
-def combined() -> PublicEvidence:
+def _selector_measurements() -> PublicEvidence:
     raw = Path(__file__).with_name("behavioral_pilot_receipt.json").read_bytes()
     if hashlib.sha256(raw).hexdigest() != RECEIPT_SHA256:
         raise ValueError("pilot-receipt-pin-mismatch")
@@ -157,6 +182,52 @@ def combined() -> PublicEvidence:
     )
 
 
+def combined() -> PublicEvidence:
+    predecessor = retained_predecessor(SELECTOR_PREDECESSOR)
+    # Verify the retained counts still reproduce from the original assay.
+    if _selector_measurements() != predecessor:
+        raise ValueError("selector adjudication replay mismatch")
+    prior = next(o for o in predecessor.evidence.observations if o.source_id == "creatidy-pilot")
+    identity = f"creatidy-pilot-adjudication:{SELECTOR_PREDECESSOR}"
+    corrected = replace(
+        prior, observation_id=identity, reference=SELECTOR_ADJUDICATION_REFERENCE, retrieved_at=SELECTOR_ADJUDICATED_AT
+    )
+    claims = tuple(
+        replace(
+            claim,
+            claim_id=f"{claim.claim_id}:adjudicated",
+            observation_id=identity,
+            payload=replace(claim.payload, source_digest=SELECTOR_PREDECESSOR),
+            effective_from=SELECTOR_ADJUDICATED_AT,
+            revises=claim.claim_id,
+        )
+        for claim in predecessor.evidence.claims
+        if isinstance(claim, ModelClaim)
+        and isinstance(claim.payload, BehavioralMeasure)
+        and claim.observation_id == prior.observation_id
+    )
+    # Withdrawal corrects the backdated validity; the correction itself was only
+    # acquired at SELECTOR_ADJUDICATED_AT, which remains explicit in provenance.
+    notice = SourceNotice(
+        "retire-backdated-selector-adjudication",
+        identity,
+        frozenset(f"statement:{claim.revises}" for claim in claims),
+        min(
+            claim.effective_from
+            for claim in predecessor.evidence.claims
+            if claim.observation_id == prior.observation_id
+        ),
+        "revocation",
+        None,
+    )
+    return replace(
+        predecessor,
+        evidence=predecessor.evidence.extend(observations=(corrected,), claims=claims),
+        revisions=(*predecessor.revisions, (identity, "content-sha256:" + SELECTOR_PREDECESSOR)),
+        notices=(*predecessor.notices, notice),
+    )
+
+
 def publish_combined(directory: Path, *, at: datetime) -> CutReference:
     cut = combined()
     return publish(
@@ -164,7 +235,7 @@ def publish_combined(directory: Path, *, at: datetime) -> CutReference:
         cut,
         expected=cut.applicability,
         produced_at=at,
-        max_bytes=65536,
+        max_bytes=131072,
         payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA,
     )
 

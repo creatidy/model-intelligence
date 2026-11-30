@@ -159,13 +159,19 @@ first retained Git record at `23:15:47Z`, not at run completion. Its publication
 date is not asserted. Execution errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
-The [retained cut](64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5.json)
+The [retained cut](394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
+It extends all three sampling-aware predecessor checkpoints, retaining their
+original statements and observations. Source notices mark the superseded GPU
+adjudications withdrawn at their respective applicability boundaries rather than
+rewriting a published statement. The intermediate, backdated v3 claim is
+withdrawn from its original boundary; v2 remains applicable until the corrected
+v3 boundary. The notices cite the later correction that establishes those facts.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:16:13Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:16:13Z --max-bytes 131072 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:26:11Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:26:11Z --max-bytes 262144 --behavioral
 ```
 
 ## Historical CPU Selector Assay
@@ -222,13 +228,17 @@ Issue #58's existing-harness pilot acceptance remains unproved by this assay.
 ```sh
 uv run --no-sync python evidence/behavioral_pilot.py replay evidence/behavioral_pilot_receipt.json
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T12:07:58Z
+uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T23:26:11Z
 ```
 
-Offline replay runs no inference. The [combined cut](8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895.json)
+Offline replay runs no inference. The [combined cut](5914935fc633f7279f8dc8e6075b09bd3163bb19238eafa75c05bf9cb81334b6.json)
 keeps the benchmark and pilot separate with their original contexts and exposes
 all six measures for the two pilot configurations. It uses the same opt-in CLI
-and is not the target of the OR-Bench-only refresh.
+and is not the target of the OR-Bench-only refresh. The corrected selector
+claims cite the [pinned adjudication](8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895.json)
+and are effective from its first retained Git record, `2026-11-30T22:52:42Z`.
+The execution receipt remains separate; the corrected counts are not treated as
+applicable at the earlier run completion.
 
 ## Kernel Origin-Local Replay
 

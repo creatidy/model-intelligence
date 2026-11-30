@@ -14,7 +14,15 @@ from typing import cast
 
 from portable_operator_consumer import Object, behavioral_fixtures, decode, receive
 
-from evidence.publish_behavioral_pilot import RECEIPT_REFERENCE, RECEIPT_SHA256, amendment_outcome, publish_combined
+from evidence.publish_behavioral_pilot import (
+    RECEIPT_REFERENCE,
+    RECEIPT_SHA256,
+    SELECTOR_ADJUDICATED_AT,
+    SELECTOR_ADJUDICATION_REFERENCE,
+    amendment_outcome,
+    combined,
+    publish_combined,
+)
 from model_intelligence.behavioral import BehavioralMeasure, SamplingPopulation
 from model_intelligence.cli import main
 from model_intelligence.contract import (
@@ -31,6 +39,25 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
+    def test_selector_adjudication_available_only_at_retained_boundary(self) -> None:
+        cut = combined()
+        for at, expected_live in (
+            (SELECTOR_ADJUDICATED_AT - timedelta(microseconds=1), 0),
+            (SELECTOR_ADJUDICATED_AT, 18),
+        ):
+            retired = {target for notice in cut.active_notices(at) for target in notice.targets}
+            visible = [
+                c
+                for c in effective_at(cut.evidence, at).models
+                if c.subject.channel == "local-cpu" and f"statement:{c.claim_id}" not in retired
+            ]
+            self.assertEqual(len(visible), expected_live)
+            self.assertTrue(all(c.revises is not None for c in visible))
+        observation = next(o for o in cut.evidence.observations if o.reference == SELECTOR_ADJUDICATION_REFERENCE)
+        self.assertEqual(observation.retrieved_at, SELECTOR_ADJUDICATED_AT)
+        self.assertIsNotNone(observation.observed_at)
+        self.assertNotEqual(observation.retrieved_at, observation.observed_at)
+
     def test_amendment_recovers_after_initial_error_without_ignoring_constraints(self) -> None:
         effect: dict[str, object] = {
             "before": {"color": "gray", "protected": "gold"},
@@ -48,17 +75,17 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
         self.assertEqual(amendment_outcome({**effect, "before": {}}), (True, None))
 
     def test_exact_combined_cut_is_portable(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T12:07:58Z")
+        at = datetime.fromisoformat("2026-11-30T23:26:11Z")
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             ref = publish_combined(directory, at=at)
-            self.assertEqual(ref.sha256, "8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895")
+            self.assertEqual(ref.sha256, "5914935fc633f7279f8dc8e6075b09bd3163bb19238eafa75c05bf9cb81334b6")
             filename = f"{ref.sha256}.json"
             self.assertEqual(
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
             )
             view = snapshot(directory, at=at, max_bytes=128_000, instance="combined", behavioral=True)
-            result = receive(None, canonical(view), max_bytes=128_000, behavioral=True)
+            result = receive(None, canonical(view), max_bytes=262144, behavioral=True)
             self.assertEqual(result.disposition, "accepted", result.diagnostics)
             snap = cast(Object, view)
             pilots = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "ollama"]
@@ -72,12 +99,12 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                 measured = pilot["subject"]
                 self.assertEqual(measured["interface_id"], "/api/generate")
                 compatible = cast(
-                    Object, behavioral_fixtures(canonical(view), max_bytes=128_000, expected_subject=measured)
+                    Object, behavioral_fixtures(canonical(view), max_bytes=262144, expected_subject=measured)
                 )
                 chat = cast(
                     Object,
                     behavioral_fixtures(
-                        canonical(view), max_bytes=128_000, expected_subject={**measured, "interface_id": "/api/chat"}
+                        canonical(view), max_bytes=262144, expected_subject={**measured, "interface_id": "/api/chat"}
                     ),
                 )
                 self.assertEqual(compatible["router"]["subject_context"], "declared-context-match")
@@ -101,7 +128,9 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                         },
                         expected,
                     )
-            self.assertIn(RECEIPT_REFERENCE, (directory / filename).read_text())
+            published = (directory / filename).read_text()
+            self.assertIn(RECEIPT_REFERENCE, published)
+            self.assertIn(SELECTOR_ADJUDICATION_REFERENCE, published)
             receipt = Path(__file__).parents[1] / "evidence" / RECEIPT_REFERENCE.rsplit("/", 1)[1]
             self.assertEqual(hashlib.sha256(receipt.read_bytes()).hexdigest(), RECEIPT_SHA256)
 
@@ -119,6 +148,7 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             at,
             "public",
             "fixture-not-third-party-data",
+            fresh_until=later,
         )
         measure = BehavioralMeasure(
             dimension="over-refusal",
@@ -221,11 +251,11 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             self.assertEqual(views["router"]["applicability"], "unknown-publication-scope")
             console = views["console"]["profiles"][0]["dimensions"]["over-refusal"]["evidence"][0]
             self.assertEqual(console["state"], "reported")
-            self.assertEqual(console["freshness"], "unknown")
+            self.assertEqual(console["freshness"], "bounded")
             self.assertEqual(console["measure"]["value"], "1.5")
             self.assertEqual(console["provenance"]["revision"], pin)
 
-            revised_observation = replace(observation, observation_id="corrected", retrieved_at=later)
+            revised_observation = replace(observation, observation_id="corrected", retrieved_at=later, fresh_until=None)
             corrected_digest = hashlib.sha256(b"corrected synthetic source").hexdigest()
             corrected = replace(
                 claim,
@@ -248,6 +278,15 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                 max_bytes=maximum,
                 payload_schema=public_schema,
             )
+            pending_bytes = output("export", "--behavioral", "--checkpoint", ref.sha256)
+            pending = receive(first.state, pending_bytes, max_bytes=maximum, behavioral=True)
+            self.assertEqual((pending.disposition, pending.history), ("accepted", "extension"), pending.diagnostics)
+            pending_facts = cast(Object, cast(Object, json.loads(pending_bytes))["facts"])
+            self.assertEqual(pending_facts["latest"], ["statement:correction"])
+            self.assertEqual(pending_facts["future"], ["statement:correction"])
+            self.assertEqual(pending_facts["projection"]["models"], ["statement:proxy"])
+            self.assertEqual(pending_facts["unknown_freshness"], ["observation:corrected"])
+            self.assertEqual(pending_facts["stale"], [])
             args[4] = later.isoformat()
             updated_bytes = output("export", "--behavioral", "--checkpoint", ref.sha256)
             follow = receive(
@@ -260,6 +299,12 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             self.assertIsNotNone(follow.state)
             assert follow.state is not None
             self.assertEqual(follow.state.cut_sha256, newer.sha256)
+            updated_facts = cast(Object, cast(Object, json.loads(updated_bytes))["facts"])
+            self.assertEqual(updated_facts["latest"], ["statement:correction"])
+            self.assertEqual(updated_facts["future"], [])
+            self.assertEqual(updated_facts["projection"]["models"], ["statement:correction"])
+            self.assertEqual(updated_facts["unknown_freshness"], ["observation:corrected"])
+            self.assertEqual(updated_facts["stale"], ["observation:reported"])
             updated_view = cast(Object, behavioral_fixtures(updated_bytes, max_bytes=maximum, expected_subject=subject))
             entries = updated_view["console"]["profiles"][0]["dimensions"]["over-refusal"]["evidence"]
             self.assertEqual(len(entries), 1)

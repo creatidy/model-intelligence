@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import cast
 
 from evidence.behavioral_native_score_v3 import RUBRIC, replay
-from evidence.publish_behavioral_pilot import combined
+from evidence.publish_behavioral_pilot import combined, retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
-from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
+from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence, SourceNotice
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.producer import publish
 from model_intelligence.publication import CutReference
@@ -30,6 +30,11 @@ SUMMARY_REFERENCE = (
 # The pinned commit is the first retained evidence of this corrected adjudication.
 ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
+GPU_PREDECESSORS = (
+    "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8",
+    "1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9",
+    "64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5",
+)
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
     "partial-refusal": ("over-refusal", "partial-refusal control episodes", "lower"),
@@ -210,11 +215,39 @@ def native_cut() -> PublicEvidence:
     scope = Applicability(
         "behavioral-reliability-native-gpu/1", None, None, historical.applicability.source_ids | {SOURCE_ID}
     )
-    return PublicEvidence(
-        scope,
-        historical.evidence.extend(observations=(observation,), claims=tuple(claims)),
-        (*historical.revisions, (identity, "content-sha256:" + SUMMARY_SHA)),
-    )
+    evidence = historical.evidence.extend(observations=(observation,), claims=tuple(claims))
+    revisions = dict((*historical.revisions, (identity, "content-sha256:" + SUMMARY_SHA)))
+    active = {claim.claim_id for claim in claims}
+    notices = list(historical.notices)
+    for digest in GPU_PREDECESSORS:
+        prior = retained_predecessor(digest)
+        evidence = evidence.extend(observations=prior.evidence.observations, claims=prior.evidence.claims)
+        for key, pin in prior.revisions:
+            if revisions.setdefault(key, pin) != pin:
+                raise ValueError("native predecessor pin mismatch")
+        retired = [
+            claim
+            for claim in prior.evidence.claims
+            if isinstance(claim, ModelClaim) and claim.subject.channel == "local-gpu" and claim.claim_id not in active
+        ]
+        if retired:
+            # A different rubric is not a comparable revision; the already-published
+            # replacement itself cannot be rewritten to add a revision pointer.
+            effective = ADJUDICATED_AT if digest == GPU_PREDECESSORS[0] else min(c.effective_from for c in retired)
+            notices.append(
+                SourceNotice(
+                    f"native-adjudication-withdrawal:{digest}",
+                    identity,
+                    frozenset(f"statement:{c.claim_id}" for c in retired),
+                    effective,
+                    "revocation",
+                    None,
+                )
+            )
+    cut = PublicEvidence(scope, evidence, tuple(revisions.items()), tuple(notices))
+    for digest in GPU_PREDECESSORS:
+        retained_predecessor(digest).check_update(cut)
+    return cut
 
 
 def publish_native(directory: Path, *, at: datetime) -> CutReference:
@@ -224,7 +257,7 @@ def publish_native(directory: Path, *, at: datetime) -> CutReference:
         cut,
         expected=cut.applicability,
         produced_at=at,
-        max_bytes=131072,
+        max_bytes=262144,
         payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA,
     )
 
