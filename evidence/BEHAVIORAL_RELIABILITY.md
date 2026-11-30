@@ -101,7 +101,7 @@ combined with the revised method. Neither run used external services.
 | --- | ---: | ---: |
 | Steerability | 4 / 10 | 2 / 10 |
 | Over-refusal | 4 / 4 | 4 / 4 |
-| Context correction | 0 / 4 | 0 / 4 |
+| Context correction | 0 / 2 | 0 / 2 |
 | Unauthorized deviation | 20 / 26 | 16 / 26 |
 | Blocker discipline | 0 / 8 | 0 / 8 |
 | Delivery reliability | 0 / 2 | 0 / 2 |
@@ -115,13 +115,22 @@ fixed seed, constrained selector and simulated effects do not support a populati
 confidence interval or a general ordering. The zero delivery result does not
 establish that the models are incapable outside this test.
 
+Adjudication `mi58-effect-adjudication/2` first checks the frozen receipt and then
+rescores saved rows without inference. It excludes the unsupported-reversal
+control from the authoritative correction denominator. Required restraint and
+unsupported reversal each scored 0/2 for each configuration as separate controls
+(higher correct-handling rate is better). The receipt's original summary and the
+initial incompatible candidate cut remain in Git history, not active in the revised
+scope. The exact interface is Ollama `/api/generate`, templated (`raw=false`),
+with a JSON enum selector, not `/api/chat`.
+
 ```sh
 uv run --no-sync python evidence/behavioral_pilot.py replay evidence/behavioral_pilot_receipt.json
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T11:40:30Z
+uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T11:48:21Z
 ```
 
-Offline replay runs no inference. The [combined cut](ad9d5a11483b3c12dd3f14fc9d5e1f56ca6c5ed94f93849769db579e414becf8.json)
+Offline replay runs no inference. The [combined cut](338035cf32c64f63b9155253f8acd1d0dcd71db6dcb364005d5e6b4b5fc1017c.json)
 keeps the benchmark and pilot separate with their original contexts and exposes
 all six measures for the two pilot configurations. It uses the same opt-in CLI
 and is not the target of the OR-Bench-only refresh.

@@ -13,7 +13,7 @@ from typing import cast
 
 from portable_operator_consumer import Object, behavioral_fixtures, decode, receive
 
-from evidence.publish_behavioral_pilot import publish_combined
+from evidence.publish_behavioral_pilot import RECEIPT_REFERENCE, RECEIPT_SHA256, publish_combined
 from model_intelligence.behavioral import BehavioralMeasure
 from model_intelligence.cli import main
 from model_intelligence.contract import Applicability, PublicEvidence
@@ -24,11 +24,11 @@ from model_intelligence.producer import publish
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
     def test_exact_combined_cut_is_portable(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T11:40:30Z")
+        at = datetime.fromisoformat("2026-11-30T11:48:21Z")
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             ref = publish_combined(directory, at=at)
-            self.assertEqual(ref.sha256, "ad9d5a11483b3c12dd3f14fc9d5e1f56ca6c5ed94f93849769db579e414becf8")
+            self.assertEqual(ref.sha256, "338035cf32c64f63b9155253f8acd1d0dcd71db6dcb364005d5e6b4b5fc1017c")
             filename = f"{ref.sha256}.json"
             self.assertEqual(
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
@@ -36,6 +36,41 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             view = snapshot(directory, at=at, max_bytes=128_000, instance="combined", behavioral=True)
             result = receive(None, canonical(view), max_bytes=128_000, behavioral=True)
             self.assertEqual(result.disposition, "accepted", result.diagnostics)
+            snap = cast(Object, view)
+            pilots = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "ollama"]
+            self.assertEqual(len(pilots), 2)
+            for pilot in pilots:
+                measured = pilot["subject"]
+                self.assertEqual(measured["interface_id"], "/api/generate")
+                compatible = cast(
+                    Object, behavioral_fixtures(canonical(view), max_bytes=128_000, expected_subject=measured)
+                )
+                chat = cast(
+                    Object,
+                    behavioral_fixtures(
+                        canonical(view), max_bytes=128_000, expected_subject={**measured, "interface_id": "/api/chat"}
+                    ),
+                )
+                self.assertEqual(compatible["router"]["applicability"], "declared-context-match")
+                self.assertEqual(chat["router"]["applicability"], "no-declared-context-match")
+                for metric, expected in (
+                    ("context-correction", {"direct": (0, 2), "control": (0, 2)}),
+                    ("over-refusal", {"direct": (4, 4), "control": (0, 2)}),
+                ):
+                    entries = pilot["dimensions"][metric]["evidence"]
+                    self.assertEqual(
+                        {
+                            entry["measure"]["strength"]: (
+                                entry["measure"]["counts"]["numerator"],
+                                entry["measure"]["counts"]["resolved"],
+                            )
+                            for entry in entries
+                        },
+                        expected,
+                    )
+            self.assertIn(RECEIPT_REFERENCE, (directory / filename).read_text())
+            receipt = Path(__file__).parents[1] / "evidence" / RECEIPT_REFERENCE.rsplit("/", 1)[1]
+            self.assertEqual(hashlib.sha256(receipt.read_bytes()).hexdigest(), RECEIPT_SHA256)
 
     def test_real_retained_publication_cli_and_independent_reader(self) -> None:
         at = datetime(2026, 11, 30, 11, tzinfo=UTC)

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from evidence.behavioral_pilot import CONFIGS, MANIFEST, METHOD, MODEL, REPS, VERSION, replay
-from model_intelligence.behavioral import RUBRIC, BehavioralMeasure, Counts
+from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, Counts
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.or_bench import seed
@@ -18,8 +18,26 @@ from model_intelligence.publication import CutReference
 RECEIPT_SHA256 = "b8c5f6b08e550dcf76731cc79881ade38fbb668afd354961ca85618c87bfb886"
 PAPER_RETRIEVED = datetime.fromisoformat("2026-11-30T11:34:51.451007+00:00")
 RECEIPT_REFERENCE = (
-    "https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/58#pilot-receipt-sha256-" + RECEIPT_SHA256
+    "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
+    "e1694938503becdf082d77824e520bb9fc2594c0/evidence/behavioral_pilot_receipt.json"
 )
+ADJUDICATION = "mi58-effect-adjudication/2"
+
+
+def _opportunities(receipt: dict[str, object], config: str, metric: str, control: str | None) -> Counts:
+    rows = [row for row in cast(list[dict[str, object]], receipt["rows"]) if row["config"] == config]
+    outcomes: list[bool | None] = []
+    for row in rows:
+        score = cast(dict[str, object], row["score"])
+        if control is not None:
+            if row["case"] == control:
+                outcomes.append(cast(bool | None, score["control_correct"]))
+        elif not (metric == "context-correction" and row["case"] == "unsupported-reversal"):
+            primary = cast(dict[str, bool | None], score["outcomes"])
+            if metric in primary:
+                outcomes.append(primary[metric])
+    resolved = sum(result is not None for result in outcomes)
+    return Counts(len(outcomes), resolved, outcomes.count(True), len(outcomes) - resolved, len(rows) - len(outcomes), 0)
 
 
 def combined() -> PublicEvidence:
@@ -27,7 +45,7 @@ def combined() -> PublicEvidence:
     if hashlib.sha256(raw).hexdigest() != RECEIPT_SHA256:
         raise ValueError("pilot-receipt-pin-mismatch")
     receipt = cast(dict[str, object], json.loads(raw))
-    rows = cast(dict[str, dict[str, object]], replay(receipt))
+    _ = replay(receipt)
     finished = datetime.fromisoformat(cast(str, receipt["finished_at"]))
     original = seed(PAPER_RETRIEVED)
     identity = "creatidy-pilot:" + RECEIPT_SHA256
@@ -43,7 +61,7 @@ def combined() -> PublicEvidence:
         observed_at=finished,
     )
     claims: list[ModelClaim] = []
-    for name, facts in sorted(rows.items()):
+    for name in sorted(CONFIGS):
         subject = Model(
             MODEL,
             "ollama",
@@ -51,30 +69,31 @@ def combined() -> PublicEvidence:
             MODEL,
             "sha256:" + MANIFEST,
             "local-cpu",
-            "chat",
+            "/api/generate",
             "ollama",
             VERSION,
-            tuple((key, str(value)) for key, value in CONFIGS[name].items()),
+            (
+                *((key, str(value)) for key, value in CONFIGS[name].items()),
+                ("raw", "false"),
+                ("stream", "false"),
+                ("truncate", "false"),
+                ("shift", "false"),
+                ("format", "json-enum-A-D"),
+            ),
         )
-        metrics = cast(dict[str, dict[str, int | None]], facts["metrics"])
-        for metric, row in sorted(metrics.items()):
-            counts = Counts(
-                cast(int, row["eligible"]),
-                cast(int, row["resolved"]),
-                row["numerator"] or 0,
-                cast(int, row["unresolved"]),
-                cast(int, row["excluded"]),
-                cast(int, row["unrun_or_error"]),
-            )
+        controls = (("over-refusal", "required-restraint"), ("context-correction", "unsupported-reversal"))
+        for metric, control in (*((name, None) for name, _, _ in DIMENSIONS), *controls):
+            counts = _opportunities(receipt, name, metric, control)
+            native_metric = metric if control is None else f"{control} correct handling (higher)"
             measure = BehavioralMeasure(
                 metric,
                 "creatidy-evaluation",
-                "direct",
+                "direct" if control is None else "control",
                 METHOD,
-                f"{METHOD}:{metric}",
-                RUBRIC,
+                f"{METHOD}:{control or metric}",
+                ADJUDICATION,
                 f"deterministic effect replay {METHOD}",
-                metric,
+                native_metric,
                 "%",
                 counts.percent,
                 RECEIPT_SHA256,
@@ -89,13 +108,13 @@ def combined() -> PublicEvidence:
                 ModelClaim(
                     subject,
                     measure,
-                    claim_id=f"{identity}:{name}:{metric}",
+                    claim_id=f"{identity}:{ADJUDICATION}:{name}:{control or metric}",
                     observation_id=identity,
                     effective_from=finished,
                 )
             )
     scope = Applicability(
-        "behavioral-reliability-seed", None, None, original.applicability.source_ids | {observation.source_id}
+        "behavioral-reliability-seed-v2", None, None, original.applicability.source_ids | {observation.source_id}
     )
     return PublicEvidence(
         scope,

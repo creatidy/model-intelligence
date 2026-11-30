@@ -153,7 +153,6 @@ def _health(data: bytes) -> dict[str, object]:
 def _behavioral_profiles(
     models: tuple[ModelClaim, ...],
     public: PublicEvidence,
-    reference: CutReference,
     at: datetime,
     conflicts: tuple[Conflict, ...],
 ) -> list[dict[str, object]]:
@@ -189,7 +188,6 @@ def _behavioral_profiles(
     return [
         {
             "subject": _json(subject),
-            "reference": _json(reference),
             "dimensions": {
                 key: {"population_unit": unit, "direction": direction, "evidence": entries[key]}
                 for key, unit, direction in DIMENSIONS
@@ -282,10 +280,12 @@ def snapshot(
             history["relation"] = "initial"
         known = knowledge(public.evidence, at)
         projection = effective_at(public.evidence, at)
+        behavioral_profiles: list[dict[str, object]] = []
         if behavioral:
-            facts["behavioral_profiles"] = _behavioral_profiles(
-                projection.models, public, reference, at, projection.conflicts
-            )
+            behavioral_profiles = _behavioral_profiles(projection.models, public, at, projection.conflicts)
+            facts["behavioral_profiles"] = [
+                {**profile, "reference": _json(reference)} for profile in behavioral_profiles
+            ]
 
         def conflicts(items: tuple[Conflict, ...]) -> list[dict[str, object]]:
             return [
@@ -336,7 +336,12 @@ def snapshot(
                     supported_payload_schemas=frozenset({payload_schema}),
                 )
                 old.check_update(public)
-                projected = projection_delta(effective_at(old.evidence, at), projection)
+                old_projection = effective_at(old.evidence, at)
+                projected = projection_delta(old_projection, projection)
+                # Compare semantic profiles at the same time, without transport references.
+                behavioral_changed = behavioral and behavioral_profiles != _behavioral_profiles(
+                    old_projection.models, old, at, old_projection.conflicts
+                )
                 history.update(
                     relation="same" if old_ref == reference else "extension",
                     evidence_added=sorted(set(public.members()) - set(old.members())),
@@ -349,6 +354,7 @@ def snapshot(
                             projected.surfaces_after,
                             projected.conflicts_before,
                             projected.conflicts_after,
+                            behavioral_changed,
                         )
                     ),
                 )

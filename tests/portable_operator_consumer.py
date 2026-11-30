@@ -572,6 +572,10 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
             _fail("duplicate-identity")
         groups[prefix] = index
     observations: dict[str, Object] = groups["observation"]
+    if schema == BEHAVIORAL_PUBLIC_SCHEMA and any(
+        row["rights"]["distribution"] != "public" for row in observations.values()
+    ):
+        _fail("behavioral-publication-nonpublic-observation")
     targets: set[str] = {f"{kind}:{key}" for kind in ("statement", "uncertain") for key in groups[kind]}
     for kind in ("statement", "notice", "uncertain"):
         for row in groups[kind].values():
@@ -581,12 +585,8 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
             if kind == "statement" and _is_behavioral(row):
                 pin: str | None = origin["revision"]
                 digest = "sha256:" + cast(str, row["value"]["source_digest"])
-                if (
-                    origin["rights"]["distribution"] != "public"
-                    or pin is None
-                    or not (pin == "content-" + digest or pin.endswith(";" + digest))
-                ):
-                    _fail("behavioral-origin-not-public-and-pinned")
+                if pin is None or not (pin == "content-" + digest or pin.endswith(";" + digest)):
+                    _fail("behavioral-origin-not-pinned")
             if kind == "uncertain" and row["subject"]["kind"] != "plan":
                 _fail("uncertain-subject")
             if kind == "uncertain" and (

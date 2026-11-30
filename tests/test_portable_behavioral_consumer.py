@@ -321,6 +321,37 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 self.assertEqual(result.disposition, "rejected")
                 self.assertIs(result.state, state)
 
+    def test_nonpublic_nonbehavioral_and_unreferenced_members_retain_last_known(self) -> None:
+        for referenced in (False, True):
+            root, frame, payload, _ = fixture()
+            observation: Object = deepcopy(payload["observations"][0])
+            observation["id"] = "extra"
+            payload["observations"].append(observation)
+            frame["members"].append("observation:extra")
+            if referenced:
+                payload["statements"].append(
+                    {
+                        **payload["statements"][0],
+                        "id": "native",
+                        "origin": "extra",
+                        "value": dict(kind="capability", name="example", supported=True),
+                    }
+                )
+                frame["members"].append("statement:native")
+                root["facts"]["latest"].append("statement:native")
+                root["facts"]["projection"]["models"].append("statement:native")
+            bind(root, frame, payload)
+            good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+            self.assertEqual(good.disposition, "accepted", good.diagnostics)
+            for distribution in ("restricted", "unknown"):
+                with self.subTest(referenced=referenced, distribution=distribution):
+                    observation["rights"]["distribution"] = distribution
+                    bind(root, frame, payload)
+                    bad = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                    self.assertEqual(bad.disposition, "rejected")
+                    self.assertEqual(bad.diagnostics, ("behavioral-publication-nonpublic-observation",))
+                    self.assertIs(bad.state, good.state)
+
     def test_stale_conflicting_and_withdrawn_evidence_remains_attributed(self) -> None:
         root, frame, payload, _ = fixture()
         embedded(payload, 1)["population"] = "hard subset"
