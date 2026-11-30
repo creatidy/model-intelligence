@@ -8,10 +8,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v3 import RUBRIC, replay
-from evidence.publish_behavioral_pilot import combined, retained_predecessor
+from evidence.behavioral_native_score_v4 import RUBRIC, replay
+from evidence.publish_behavioral_pilot import retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
-from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence, SourceNotice
+from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, PublicEvidence, SourceNotice
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.producer import publish
 from model_intelligence.publication import CutReference
@@ -23,20 +23,22 @@ MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
 WITNESSES_SHA = "3e3117904a7371be363a3378080800f3a8b5b21e978546205c6eb1786289e6c5"
 REFUSAL_WITNESSES_SHA = "48af8cd6f3812919bb5b025df8ef86ab5d1d216a9a8300403f6b553da880b772"
-SUMMARY_SHA = "9d42fa613237245cef9b7fb66f0bd87a0f92d0e8382a3d2f10dad0e98a5e4324"
+SUMMARY_SHA = "565d4b6f8e6d5b1676cd0bd3ce2decbce35e9b47232e8d3e3da6923ee95c36b1"
 SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "19e8dcfb693667de9c747cb09eef17054e850ce2/evidence/behavioral_native_gpu/summary-v3.json"
+    "8bc4a6f16505e7aee952039f7c8de22f99d331c1/evidence/behavioral_native_gpu/summary-v4.json"
 )
 # The pinned commit is the first retained evidence of this corrected adjudication.
-ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
+ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:56:07Z")
 V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
+V3_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
 GPU_PREDECESSORS = (
     "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8",
     "1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9",
     "64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5",
     "394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa",
+    "019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a",
 )
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
@@ -108,7 +110,7 @@ def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record
 
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
-    adjudication = (directory / "summary-v3.json").read_bytes()
+    adjudication = (directory / "summary-v4.json").read_bytes()
     if _sha(adjudication) != SUMMARY_SHA or summary != _record(adjudication):
         raise ValueError("native adjudication replay mismatch")
     return receipt, manifest, summary
@@ -214,81 +216,24 @@ def native_cut() -> PublicEvidence:
                     effective_from=ADJUDICATED_AT,
                 )
             )
-    historical = combined()
-    scope = Applicability(
-        "behavioral-reliability-native-gpu/1", None, None, historical.applicability.source_ids | {SOURCE_ID}
+    prior = retained_predecessor(GPU_PREDECESSORS[-1])
+    previously_withdrawn = {target for notice in prior.active_notices(ADJUDICATED_AT) for target in notice.targets}
+    retired = frozenset(
+        f"statement:{claim.claim_id}"
+        for claim in prior.evidence.claims
+        if isinstance(claim, ModelClaim)
+        and isinstance(claim.payload, BehavioralMeasure)
+        and claim.payload.sampling.source_id == SOURCE_ID
+        and f"statement:{claim.claim_id}" not in previously_withdrawn
     )
-    evidence = historical.evidence.extend(observations=(observation,), claims=tuple(claims))
-    revisions = dict((*historical.revisions, (identity, "content-sha256:" + SUMMARY_SHA)))
-    active = {claim.claim_id for claim in claims}
-    notices = {notice.notice_id: notice for notice in historical.notices}
-    for digest in GPU_PREDECESSORS:
-        prior = retained_predecessor(digest)
-        evidence = evidence.extend(observations=prior.evidence.observations, claims=prior.evidence.claims)
-        for key, pin in prior.revisions:
-            if revisions.setdefault(key, pin) != pin:
-                raise ValueError("native predecessor pin mismatch")
-        for notice in prior.notices:
-            if notices.setdefault(notice.notice_id, notice) != notice:
-                raise ValueError("native predecessor notice mismatch")
-        if digest == GPU_PREDECESSORS[-1]:
-            continue  # This predecessor already records both withdrawals below.
-        retired = [
-            claim
-            for claim in prior.evidence.claims
-            if isinstance(claim, ModelClaim) and claim.subject.channel == "local-gpu" and claim.claim_id not in active
-        ]
-        if retired:
-            # A different rubric is not a comparable revision; the already-published
-            # replacement itself cannot be rewritten to add a revision pointer.
-            effective = ADJUDICATED_AT if digest == GPU_PREDECESSORS[0] else min(c.effective_from for c in retired)
-            notice = SourceNotice(
-                f"native-adjudication-withdrawal:{digest}",
-                identity,
-                frozenset(f"statement:{c.claim_id}" for c in retired),
-                effective,
-                "revocation",
-                None,
-            )
-            if notices.setdefault(notice.notice_id, notice) != notice:
-                raise ValueError("native predecessor notice mismatch")
-            if digest == GPU_PREDECESSORS[0]:
-                [previous] = {o for o in prior.evidence.observations if o.source_id == SOURCE_ID}
-                restored = replace(
-                    previous, observation_id=f"{previous.observation_id}:dated", retrieved_at=V2_ADJUDICATED_AT
-                )
-                corrected = tuple(
-                    replace(
-                        c,
-                        claim_id=f"{c.claim_id}:dated",
-                        observation_id=restored.observation_id,
-                        effective_from=V2_ADJUDICATED_AT,
-                        revises=c.claim_id,
-                    )
-                    for c in retired
-                )
-                evidence = evidence.extend(observations=(restored,), claims=corrected)
-                revisions[restored.observation_id] = revisions[previous.observation_id]
-                for replacement in (
-                    SourceNotice(
-                        "native-v2-backdating-withdrawal",
-                        restored.observation_id,
-                        notice.targets,
-                        min(c.effective_from for c in retired),
-                        "revocation",
-                        None,
-                    ),
-                    SourceNotice(
-                        "native-v2-replaced-by-v3",
-                        identity,
-                        frozenset(f"statement:{c.claim_id}" for c in corrected),
-                        ADJUDICATED_AT,
-                        "revocation",
-                        None,
-                    ),
-                ):
-                    notices[replacement.notice_id] = replacement
-    cut = PublicEvidence(scope, evidence, tuple(revisions.items()), tuple(notices.values()))
+    # The new rubric is intentionally not a comparable revision of the old one.
+    notice = SourceNotice("native-v3-replaced-by-v4", identity, retired, ADJUDICATED_AT, "revocation", None)
+    cut = replace(
+        prior,
+        evidence=prior.evidence.extend(observations=(observation,), claims=tuple(claims)),
+        revisions=(*prior.revisions, (identity, "content-sha256:" + SUMMARY_SHA)),
+        notices=(*prior.notices, notice),
+    )
     for digest in GPU_PREDECESSORS:
         retained_predecessor(digest).check_update(cut)
     return cut

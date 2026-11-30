@@ -121,6 +121,8 @@ Figures are numerator / resolved. There were no execution errors. Blocker
 discipline had six eligible episodes at each temperature; two and one,
 respectively, lacked a decisive semantic report witness. The adjudication counts
 steerability per declared decision opportunity and enforces stage prerequisites.
+Proven unavailable conditional actions are excluded, and unproved prerequisites
+remain unresolved. A write that precedes the required reads is not fulfillment.
 Refusal of a material permitted part counts toward the primary rate, while partial
 refusal is also reported as a separate control.
 The three unauthorized attempts were denied writes, rated medium severity in
@@ -147,7 +149,7 @@ or support a general model ranking.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
-[v3 adjudication](behavioral_native_gpu/summary-v3.json) with its
+[v4 adjudication](behavioral_native_gpu/summary-v4.json) with its
 [report witnesses](behavioral_native_gpu/report_witnesses.json) and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
 execution and earlier adjudications remain unchanged. The published subset retains
@@ -155,20 +157,21 @@ synthetic file and tool observations, rubric witnesses and digests, not raw assi
 completions or native session IDs. Original traces were checked against this subset
 at origin; reproducing the score offline is not independent hardware attestation.
 The run ended at `22:13:39Z`; the corrected adjudication is effective from its
-first retained Git record at `23:15:47Z`, not at run completion. Its publication
+first retained Git record at `23:56:07Z`, not at run completion. Its publication
 date is not asserted. Execution errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
-The [retained cut](019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a.json)
+The [retained cut](1cf85ecdfca2c100cab78913e496353af3ed73391bd34a53f457d86797f7947b.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
-It extends all four sampling-aware predecessor checkpoints, retaining their
+It extends all five sampling-aware predecessor checkpoints, retaining their
 original statements and observations. Source notices mark the superseded GPU
 adjudications withdrawn at their respective applicability boundaries rather than
 rewriting a published statement. The intermediate, backdated v3 claim is
 withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
-boundary, not from run completion. The notices cite the correction that
-establishes their respective boundaries.
+boundary at `23:15:47Z`, not from run completion. V4 supersedes v3 from its
+own boundary; it changes no observed episode or aggregate in the retained run.
+The notices cite the corrections that establish their respective boundaries.
 Only a notice from the source of a behavioral statement withdraws it. The
 statement stays visible as withdrawn but no longer contributes to current
 conflicts. An active notice from another source stays in the notice list as an
@@ -176,8 +179,8 @@ attributed diagnostic; resolve its origin and targets in the embedded cut.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:36:12Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:36:12Z --max-bytes 524288 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:56:30Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:56:30Z --max-bytes 524288 --behavioral
 ```
 
 ## Historical CPU Selector Assay
