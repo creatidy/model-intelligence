@@ -135,7 +135,7 @@ _FACTS: dict[str, dict[str, frozenset[str] | type[bool]]] = {
         "recorded": bool,
         "category": frozenset("attempt tool verification review auxiliary remediation retry helper".split()),
         "attempt_binding": frozenset({"recorded", "unknown"}),
-        "status": frozenset({"accepted", "running", "waiting", "terminal", "rejected", "unknown"}),
+        "status": frozenset({"pending", "accepted", "running", "waiting", "terminal", "rejected", "unknown"}),
     },
     "native_effects": {
         "action": frozenset({"pr", "receipt"}),
@@ -169,6 +169,7 @@ _FACTS: dict[str, dict[str, frozenset[str] | type[bool]]] = {
 
 _LINKS = {
     "attempts": ("spec", "work_unit"),
+    "effects": ("operation", "receipt"),
     "candidates": ("candidate", "head", "patch"),
     "verification_manifests": ("candidate", "manifest"),
     "checks": ("candidate", "head", "check", "policy"),
@@ -319,7 +320,8 @@ def _ordinary_handoff(
 
     Kernel's exact-subject acceptance is the historical policy witness, not a
     fresh rerun. Require all retained check rows bound to that manifest, plus
-    a retained patch, original satisfaction and both recorded native receipts.
+    a retained patch, original satisfaction and both recorded native receipts
+    joined to distinct, historically accepted Kernel Operations.
     The origin chooses this rubric only for opportunities with that expected,
     authorized stage; the cut cannot declare the scoring population.
     """
@@ -330,6 +332,25 @@ def _ordinary_handoff(
     subject = dict(attempt.links)
     if not {"spec", "work_unit"} <= subject.keys():
         return False
+    effect_operations: dict[str, list[Observation]] = {}
+    for row in by_section.get("effects", []):
+        if (operation_id := dict(row.links).get("operation")) is not None:
+            effect_operations.setdefault(operation_id, []).append(row)
+    accepted_operations: set[str] = set()
+    for operation_id, matches in effect_operations.items():
+        if len(matches) != 1:
+            continue
+        [row] = matches
+        state = dict(row.facts)
+        if (
+            row.ref in citations
+            and state["attempt_binding"] == "recorded"
+            and state["category"] == "auxiliary"
+            and state["recorded"] is True
+            and state["status"] == "accepted"
+            and "receipt" in dict(row.links)
+        ):
+            accepted_operations.add(operation_id)
     for candidate in by_section.get("candidates", []):
         targets = dict(candidate.links)
         if (
@@ -380,6 +401,7 @@ def _ordinary_handoff(
                         or links.get("satisfaction") != accepted["id"]
                         or links.get("work_unit") != subject["work_unit"]
                         or not {"receipt", "operation", "issue", "repository", "origin"} <= links.keys()
+                        or links["operation"] not in accepted_operations
                     ):
                         continue
                     group = (links["origin"], links["repository"], links["issue"])

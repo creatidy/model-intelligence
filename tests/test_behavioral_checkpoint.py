@@ -75,7 +75,7 @@ class BehavioralCheckpointTest(unittest.TestCase):
                         entry
                         for profile in profiles
                         for group in cast(list[Object], list(profile["dimensions"].values()))
-                        for entry in cast(list[Object], group["evidence"])
+                        for entry in cast(list[Object], group["evidence"] + group["controls"])
                         if entry["statement"] == target
                     ]
                     self.assertEqual([entry["state"] for entry in entries], [status])

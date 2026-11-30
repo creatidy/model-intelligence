@@ -221,6 +221,7 @@ _COMPARISON = (
 _COUNTS: dict[str, Rule] = dict.fromkeys(
     ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"), _count
 )
+_CONTROL: dict[str, Rule] = dict(population_unit=_text, direction=("higher", "lower"))
 _MEASURE: dict[str, Rule] = dict(
     dimension=tuple(_DIMENSIONS),
     evidence_class=("public", "creatidy-evaluation"),
@@ -239,11 +240,14 @@ _MEASURE: dict[str, Rule] = dict(
     repetitions=_optional(_sample),
     counts=_optional(_COUNTS),
     limitations=_text,
+    control=_optional(_CONTROL),
 )
 
 
 def _measure(value: Any) -> Object:
     obj: Object = _check(value, {"kind": "behavioral", **_MEASURE})
+    if (obj["strength"] == "control") != (obj["control"] is not None):
+        _fail("behavioral-control-context")
     counts: Object | None = obj["counts"]
     if obj["evidence_class"] == "public":
         if counts is not None or obj["strength"] == "direct":
@@ -490,7 +494,10 @@ def _dimension(row: Object) -> tuple[Any, ...]:
         "native-limit": ("dimension", "meaning", "unit", "basis"),
         "behavioral": _COMPARISON,
     }[tag]
-    return kind, subject, tag, *(value[key] for key in keys)
+    identity = (kind, subject, tag, *(value[key] for key in keys))
+    if tag == "behavioral" and value["control"] is not None:
+        return (*identity, value["control"]["population_unit"], value["control"]["direction"])
+    return identity
 
 
 def _same_observation(before: Object, after: Object) -> bool:
@@ -906,7 +913,7 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
         comparability="no-cross-population-comparison",
     )
     dimensions: dict[str, Rule] = {
-        name: dict(population_unit=unit, direction=direction, evidence=[entry])
+        name: dict(population_unit=unit, direction=direction, evidence=[entry], controls=[entry])
         for name, (unit, direction) in _DIMENSIONS.items()
     }
     for profile in profiles:
@@ -916,7 +923,11 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
         grouped: Object = _check(profile["dimensions"], dimensions)
         keys: set[str] = set()
         for dimension, group in grouped.items():
-            for item in group["evidence"]:
+            for control, item in (
+                (control, item)
+                for control, bucket in ((False, "evidence"), (True, "controls"))
+                for item in group[bucket]
+            ):
                 ref: str = item["statement"]
                 key = ref.removeprefix("statement:")
                 if ref == key or key not in effective or key in seen:
@@ -932,6 +943,8 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
                     k: val for k, val in row["value"].items() if k != "kind"
                 }:
                     _fail("behavioral-measure-binding")
+                if control != (row["value"]["control"] is not None):
+                    _fail("behavioral-control-group")
                 if (item["state"], item["freshness"]) != statuses[key]:
                     _fail("behavioral-status-binding")
                 seen.add(key)
@@ -1014,6 +1027,34 @@ def decode(data: bytes, *, max_bytes: int, behavioral: bool = False) -> dict[str
     return cast(dict[str, object], _verify(data, max_bytes, behavioral=behavioral)[0])
 
 
+def _publication_scope(app: Object, expected_subject: dict[str, object]) -> Object:
+    def relation(declared: str | None, expected: str | None) -> str:
+        if declared is None or expected is None:
+            return "unknown"
+        return "match" if declared == expected else "mismatch"
+
+    expected_channel: str | None = _check(expected_subject.get("channel"), _optional(_text))
+    declared_config: Object | None = app["configuration"]
+    expected_pairs: list[list[Any]] | None = _check(
+        expected_subject.get("configuration"), _optional([[_text, _optional(_text)]])
+    )
+    expected_config = None if expected_pairs is None else dict(expected_pairs)
+    if expected_pairs is not None and expected_config is not None and len(expected_pairs) != len(expected_config):
+        _fail("configuration-shape")
+    if declared_config is None or expected_config is None:
+        configuration_match = "unknown"
+    else:
+        matches = {relation(value, expected_config.get(key)) for key, value in declared_config.items()}
+        configuration_match = "mismatch" if "mismatch" in matches else "unknown" if "unknown" in matches else "match"
+    return dict(
+        scope=app["scope"],
+        channel=app["channel"],
+        configuration=declared_config,
+        channel_match=relation(app["channel"], expected_channel),
+        configuration_match=configuration_match,
+    )
+
+
 def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[str, object]) -> dict[str, object]:
     """Minimal offline views, not adapters or decisions for the three products.
 
@@ -1025,6 +1066,15 @@ def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[s
         _fail("behavioral-publication-unavailable")
     profiles: list[Object] = root["facts"]["behavioral_profiles"]
     matches = [p for p in profiles if p["subject"] == expected_subject]
+    scope = _publication_scope(cut.payload["applicability"], expected_subject)
+    scope_states = {scope["channel_match"], scope["configuration_match"]}
+    subject_context = "declared-context-match" if matches else "no-declared-context-match"
+    applicability = subject_context
+    if matches:
+        if "mismatch" in scope_states:
+            applicability = "publication-scope-mismatch"
+        elif "unknown" in scope_states:
+            applicability = "unknown-publication-scope"
     kernel: list[Object] = []
     router: list[Object] = []
     console: list[Object] = []
@@ -1034,38 +1084,48 @@ def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[s
         attributed: list[Object] = []
         displayed: Object = {}
         for name, group in dimensions.items():
-            entries: list[Object] = []
-            for item in group["evidence"]:
-                observation = cut.groups["observation"][item["observation"].removeprefix("observation:")]
-                entries.append({**item, "provenance": observation})
-                attributed.append(
-                    dict(
-                        observation=item["observation"],
-                        source=observation["source"],
-                        revision=observation["revision"],
-                    )
-                )
-                if profile in matches:
-                    router.append(
+            displayed_group: Object = dict(group)
+            for bucket in ("evidence", "controls"):
+                entries: list[Object] = []
+                for item in group[bucket]:
+                    observation = cut.groups["observation"][item["observation"].removeprefix("observation:")]
+                    entries.append({**item, "provenance": observation})
+                    attributed.append(
                         dict(
-                            dimension=name,
-                            statement=item["statement"],
-                            state=item["state"],
-                            freshness=item["freshness"],
-                            population=item["measure"]["population"],
-                            strength=item["measure"]["strength"],
-                            limitations=item["measure"]["limitations"],
-                            comparability=item["comparability"],
+                            observation=item["observation"],
+                            source=observation["source"],
+                            revision=observation["revision"],
                         )
                     )
-            displayed[name] = {**group, "evidence": entries}
+                    if profile in matches and "mismatch" not in scope_states:
+                        measure: Object = item["measure"]
+                        context: Object = group if measure["control"] is None else measure["control"]
+                        router.append(
+                            dict(
+                                dimension=name,
+                                statement=item["statement"],
+                                state=item["state"],
+                                freshness=item["freshness"],
+                                population=measure["population"],
+                                strength=measure["strength"],
+                                native_metric=measure["native_metric"],
+                                population_unit=context["population_unit"],
+                                direction=context["direction"],
+                                limitations=measure["limitations"],
+                                comparability=item["comparability"],
+                            )
+                        )
+                displayed_group[bucket] = entries
+            displayed[name] = displayed_group
         kernel.append(dict(subject=subject, observations=attributed))
         console.append(dict(subject=subject, dimensions=displayed))
     return dict(
         kernel=dict(reference=cut.reference, context=kernel),
         router=dict(
             reference=cut.reference,
-            applicability="declared-context-match" if matches else "no-declared-context-match",
+            applicability=applicability,
+            subject_context=subject_context,
+            publication_scope=scope,
             explanation=router,
         ),
         console=dict(reference=cut.reference, profiles=console),

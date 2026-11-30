@@ -8,7 +8,7 @@ from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 
-from model_intelligence.behavioral import BehavioralMeasure, Counts
+from model_intelligence.behavioral import BehavioralMeasure, ControlContext, Counts
 from model_intelligence.deltas import evidence_delta
 from model_intelligence.evidence import (
     BaselineClaim,
@@ -441,6 +441,10 @@ def _read_behavioral(raw: dict[str, object]) -> BehavioralMeasure:
         if any(type(value) is not int for value in values.values()):
             raise ValueError("payload-behavioral-counts")
         counts = Counts(**cast(dict[str, int], values))
+    control = None
+    if item["control"] is not None:
+        control_fields = _shape(item["control"], {"population_unit", "direction"})
+        control = ControlContext(_text(control_fields["population_unit"]), _text(control_fields["direction"]))
     return BehavioralMeasure(
         _text(item["dimension"]),
         _text(item["evidence_class"]),
@@ -459,6 +463,7 @@ def _read_behavioral(raw: dict[str, object]) -> BehavioralMeasure:
         _optional_int(item["repetitions"]),
         counts,
         _text(item["limitations"]),
+        control,
     )
 
 

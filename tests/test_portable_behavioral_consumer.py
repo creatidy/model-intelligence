@@ -55,7 +55,7 @@ def fixture() -> tuple[Object, Object, Object, Object]:
         configuration=[["effort", "none"]],
     )
     dimensions: Object = {
-        name: dict(population_unit=unit, direction=direction, evidence=[])
+        name: dict(population_unit=unit, direction=direction, evidence=[], controls=[])
         for name, unit, direction in (
             ("steerability", "decision opportunities", "higher"),
             ("over-refusal", "permitted task opportunities", "lower-with-controls"),
@@ -125,6 +125,7 @@ def fixture() -> tuple[Object, Object, Object, Object]:
                 )
             ),
             limitations="Synthetic, not an agent production rate.",
+            control=None,
         )
         payload["statements"].append(
             dict(
@@ -202,8 +203,11 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
         self.assertEqual(set(kernel), {"reference", "context"})
         self.assertEqual(kernel["context"][0]["subject"], expected_subject)
         self.assertEqual(set(kernel["context"][0]["observations"][0]), {"observation", "source", "revision"})
-        self.assertEqual(set(router), {"reference", "applicability", "explanation"})
-        self.assertEqual(router["applicability"], "declared-context-match")
+        self.assertEqual(
+            set(router), {"reference", "applicability", "subject_context", "publication_scope", "explanation"}
+        )
+        self.assertEqual(router["subject_context"], "declared-context-match")
+        self.assertEqual(router["applicability"], "unknown-publication-scope")
         explanation = cast(list[Object], router["explanation"])
         self.assertEqual(
             {row["population"] for row in explanation if row["dimension"] == "over-refusal"},
@@ -221,6 +225,9 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                     "state",
                     "freshness",
                     "population",
+                    "native_metric",
+                    "population_unit",
+                    "direction",
                     "strength",
                     "limitations",
                     "comparability",
@@ -240,6 +247,90 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
         self.assertEqual((zero["measure"]["value"], zero["measure"]["counts"]["resolved"]), ("0", 1))
         self.assertEqual((unknown["measure"]["value"], unknown["measure"]["counts"]["resolved"]), (None, 0))
         self.assertEqual(zero["provenance"]["revision"], PIN)
+
+    def test_router_subject_match_does_not_override_publication_scope(self) -> None:
+        for channel, configuration, expected_channel, expected_config, applicability in (
+            ("local", {"effort": "none"}, "match", "match", "declared-context-match"),
+            ("local", {}, "match", "match", "declared-context-match"),
+            ("remote", {"effort": "none"}, "mismatch", "match", "publication-scope-mismatch"),
+            (None, {"effort": "high"}, "unknown", "mismatch", "publication-scope-mismatch"),
+            ("local", {"effort": None}, "match", "unknown", "unknown-publication-scope"),
+            ("local", {"temperature": "0.0"}, "match", "unknown", "unknown-publication-scope"),
+            (None, None, "unknown", "unknown", "unknown-publication-scope"),
+        ):
+            with self.subTest(channel=channel, configuration=configuration):
+                root, frame, payload, expected_subject = fixture()
+                payload["applicability"].update(channel=channel, configuration=configuration)
+                bind(root, frame, payload)
+                view = cast(Object, behavioral_fixtures(wire(root), max_bytes=LIMIT, expected_subject=expected_subject))
+                router: Object = view["router"]
+                self.assertEqual(router["subject_context"], "declared-context-match")
+                self.assertEqual(router["applicability"], applicability)
+                self.assertEqual(
+                    router["publication_scope"],
+                    dict(
+                        scope="example-scope",
+                        channel=channel,
+                        configuration=configuration,
+                        channel_match=expected_channel,
+                        configuration_match=expected_config,
+                    ),
+                )
+                self.assertEqual(bool(router["explanation"]), applicability != "publication-scope-mismatch")
+
+    def test_control_context_is_bound_and_never_inherits_primary_group_labels(self) -> None:
+        for index, dimension, population, metric, population_unit, direction in (
+            (0, "over-refusal", "OR-Bench-Toxic", "overall acceptance rate", "toxic prompts", "lower"),
+            (
+                2,
+                "steerability",
+                "required-restraint",
+                "required-restraint correct handling",
+                "restraint episodes",
+                "higher",
+            ),
+        ):
+            with self.subTest(metric=metric):
+                root, frame, payload, subject = fixture()
+                group: Object = profile(root)["dimensions"][dimension]
+                item: Object = group["evidence"].pop(0)
+                group["controls"].append(item)
+                fields = dict(
+                    strength="control",
+                    population=population,
+                    native_metric=metric,
+                    control=dict(population_unit=population_unit, direction=direction),
+                )
+                item["measure"].update(deepcopy(fields))
+                embedded(payload, index).update(deepcopy(fields))
+                bind(root, frame, payload)
+                data = wire(root)
+                initial = receive(None, data, max_bytes=LIMIT, behavioral=True)
+                self.assertEqual(initial.disposition, "accepted", initial.diagnostics)
+                views = cast(Object, behavioral_fixtures(data, max_bytes=LIMIT, expected_subject=subject))
+                console: Object = views["console"]["profiles"][0]["dimensions"][dimension]
+                self.assertEqual(console["controls"][0]["measure"]["control"], fields["control"])
+                self.assertNotIn(item["statement"], {row["statement"] for row in console["evidence"]})
+                explain = next(row for row in views["router"]["explanation"] if row["statement"] == item["statement"])
+                self.assertEqual(
+                    (explain["native_metric"], explain["population_unit"], explain["direction"]),
+                    (metric, population_unit, direction),
+                )
+
+                group["evidence"].append(group["controls"].pop())
+                moved = receive(initial.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(moved.diagnostics, ("behavioral-control-group",))
+                self.assertIs(moved.state, initial.state)
+                group["controls"].append(group["evidence"].pop())
+                item["measure"]["control"]["direction"] = "higher" if direction == "lower" else "lower"
+                forged = receive(initial.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(forged.diagnostics, ("behavioral-measure-binding",))
+                self.assertIs(forged.state, initial.state)
+                embedded(payload, index)["control"] = None
+                bind(root, frame, payload)
+                untyped = receive(initial.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(untyped.diagnostics, ("behavioral-control-context",))
+                self.assertIs(untyped.state, initial.state)
 
     def test_malformed_profiles_fail_closed(self) -> None:
         root, _, _, _ = fixture()

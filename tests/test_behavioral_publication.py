@@ -22,7 +22,7 @@ from model_intelligence.publication import CutReference
 AT = datetime.fromisoformat("2026-11-30T11:34:51.451007+00:00")
 LIMIT = 65536
 SCHEMA = BEHAVIORAL_PAYLOAD_SCHEMA
-DIGEST = "267fc62b1758cc9f41ce3a35777c046154af32766a29b92f3f512dff7edeb550"
+DIGEST = "5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9"
 
 
 def _publish(path: Path, cut: PublicEvidence, at: datetime = AT) -> CutReference:
@@ -45,7 +45,7 @@ class BehavioralPublication(unittest.TestCase):
         with TemporaryDirectory() as work:
             directory = Path(work)
             cut = seed(AT)
-            reference = _publish(directory, cut)
+            reference = _publish(directory, cut, datetime.fromisoformat("2026-11-30T11:57:57Z"))
             self.assertEqual(reference.sha256, DIGEST)
             fixture = Path(__file__).resolve().parents[1] / "evidence" / f"{DIGEST}.json"
             data = (directory / fixture.name).read_bytes()
@@ -92,7 +92,8 @@ class BehavioralPublication(unittest.TestCase):
                 dimensions = cast(dict[str, dict[str, object]], model["dimensions"])
                 self.assertEqual(set(dimensions), {name for name, _, _ in DIMENSIONS})
                 self.assertEqual(dimensions["steerability"]["evidence"], [])
-                self.assertEqual(len(cast(list[object], dimensions["over-refusal"]["evidence"])), 2)
+                self.assertEqual(len(cast(list[object], dimensions["over-refusal"]["evidence"])), 1)
+                self.assertEqual(len(cast(list[object], dimensions["over-refusal"]["controls"])), 1)
 
     def test_correction_and_conflict_keep_explicit_lineage_without_renewing_freshness(self) -> None:
         original = seed(AT)

@@ -156,7 +156,7 @@ def _behavioral_profiles(
     at: datetime,
     conflicts: tuple[Conflict, ...],
 ) -> list[dict[str, object]]:
-    profiles: dict[Model, dict[str, list[dict[str, object]]]] = {}
+    profiles: dict[Model, dict[tuple[str, str], list[dict[str, object]]]] = {}
     observations = {obs.observation_id: obs for obs in public.evidence.observations}
     conflicted = {identity for conflict in conflicts for identity in conflict.claim_ids}
     withdrawn = {target for notice in public.active_notices(at) for target in notice.targets}
@@ -164,7 +164,7 @@ def _behavioral_profiles(
         payload = claim.payload
         if not isinstance(payload, BehavioralMeasure):
             continue
-        dimensions = profiles.setdefault(claim.subject, {key: [] for key, _, _ in DIMENSIONS})
+        dimensions = profiles.setdefault(claim.subject, {})
         observation = observations[claim.observation_id]
         state = "reported" if payload.value is not None else "unknown"
         if observation.stale(at):
@@ -173,7 +173,8 @@ def _behavioral_profiles(
             state = "conflicting"
         if f"statement:{claim.claim_id}" in withdrawn:
             state = "withdrawn"
-        dimensions[payload.dimension].append(
+        bucket = "controls" if payload.strength == "control" else "evidence"
+        dimensions.setdefault((payload.dimension, bucket), []).append(
             {
                 "statement": f"statement:{claim.claim_id}",
                 "observation": f"observation:{claim.observation_id}",
@@ -189,7 +190,12 @@ def _behavioral_profiles(
         {
             "subject": _json(subject),
             "dimensions": {
-                key: {"population_unit": unit, "direction": direction, "evidence": entries[key]}
+                key: {
+                    "population_unit": unit,
+                    "direction": direction,
+                    "evidence": entries.get((key, "evidence"), []),
+                    "controls": entries.get((key, "controls"), []),
+                }
                 for key, unit, direction in DIMENSIONS
             },
         }

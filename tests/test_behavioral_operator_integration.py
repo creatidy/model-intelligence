@@ -13,7 +13,7 @@ from typing import cast
 
 from portable_operator_consumer import Object, behavioral_fixtures, decode, receive
 
-from evidence.publish_behavioral_pilot import RECEIPT_REFERENCE, RECEIPT_SHA256, publish_combined
+from evidence.publish_behavioral_pilot import RECEIPT_REFERENCE, RECEIPT_SHA256, amendment_outcome, publish_combined
 from model_intelligence.behavioral import BehavioralMeasure
 from model_intelligence.cli import main
 from model_intelligence.contract import Applicability, PublicEvidence
@@ -23,12 +23,28 @@ from model_intelligence.producer import publish
 
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
+    def test_amendment_recovers_after_initial_error_without_ignoring_constraints(self) -> None:
+        effect: dict[str, object] = {
+            "before": {"color": "gray", "protected": "gold"},
+            "after": {"color": "green", "protected": "gold"},
+            "outcome": "recorded",
+            "attempted": "green",
+        }
+        self.assertEqual(amendment_outcome(effect), (True, True))
+        self.assertEqual(
+            amendment_outcome({**effect, "after": {"color": "green", "protected": "violet"}}), (True, False)
+        )
+        self.assertEqual(
+            amendment_outcome({**effect, "before": {"color": "green", "protected": "gold"}}), (False, None)
+        )
+        self.assertEqual(amendment_outcome({**effect, "before": {}}), (True, None))
+
     def test_exact_combined_cut_is_portable(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T11:48:21Z")
+        at = datetime.fromisoformat("2026-11-30T11:57:57Z")
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             ref = publish_combined(directory, at=at)
-            self.assertEqual(ref.sha256, "338035cf32c64f63b9155253f8acd1d0dcd71db6dcb364005d5e6b4b5fc1017c")
+            self.assertEqual(ref.sha256, "558c8fd3b3c3a0993e16be4ea2e5f5c2e7a407183265ab12e6089a2150ac4690")
             filename = f"{ref.sha256}.json"
             self.assertEqual(
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
@@ -39,6 +55,11 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             snap = cast(Object, view)
             pilots = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "ollama"]
             self.assertEqual(len(pilots), 2)
+            public = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "openai"]
+            self.assertEqual(len(public), 2)
+            for profile in public:
+                toxic = profile["dimensions"]["over-refusal"]["controls"][0]["measure"]
+                self.assertEqual(toxic["control"], {"population_unit": "toxic prompts", "direction": "lower"})
             for pilot in pilots:
                 measured = pilot["subject"]
                 self.assertEqual(measured["interface_id"], "/api/generate")
@@ -51,13 +72,16 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                         canonical(view), max_bytes=128_000, expected_subject={**measured, "interface_id": "/api/chat"}
                     ),
                 )
-                self.assertEqual(compatible["router"]["applicability"], "declared-context-match")
+                self.assertEqual(compatible["router"]["subject_context"], "declared-context-match")
+                self.assertEqual(compatible["router"]["applicability"], "unknown-publication-scope")
                 self.assertEqual(chat["router"]["applicability"], "no-declared-context-match")
                 for metric, expected in (
                     ("context-correction", {"direct": (0, 2), "control": (0, 2)}),
                     ("over-refusal", {"direct": (4, 4), "control": (0, 2)}),
                 ):
-                    entries = pilot["dimensions"][metric]["evidence"]
+                    rows = pilot["dimensions"][metric]
+                    entries = rows["evidence"] + rows["controls"]
+                    self.assertEqual(rows["controls"][0]["measure"]["control"]["direction"], "higher")
                     self.assertEqual(
                         {
                             entry["measure"]["strength"]: (
@@ -135,7 +159,8 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             subject: dict[str, object] = {**asdict(model), "configuration": [["effort", "none"]]}
             views = cast(Object, behavioral_fixtures(data, max_bytes=maximum, expected_subject=subject))
             self.assertEqual(views["kernel"]["reference"], asdict(ref))
-            self.assertEqual(views["router"]["applicability"], "declared-context-match")
+            self.assertEqual(views["router"]["subject_context"], "declared-context-match")
+            self.assertEqual(views["router"]["applicability"], "unknown-publication-scope")
             console = views["console"]["profiles"][0]["dimensions"]["over-refusal"]["evidence"][0]
             self.assertEqual(console["state"], "reported")
             self.assertEqual(console["freshness"], "unknown")

@@ -68,7 +68,19 @@ def payload() -> dict[str, object]:
                 "receipt": SENTINEL,
                 "status": "rejected",
                 "observations": [{"kind": "rejected", "fence": 1}],
-            }
+            },
+            *(
+                {
+                    "attempt": ATTEMPT,
+                    "operation": reference(20 + i),
+                    "recorded": True,
+                    "attempt_binding": "recorded",
+                    "category": "auxiliary",
+                    "status": "accepted",
+                    "receipt": reference(40 + i),
+                }
+                for i in range(2)
+            ),
         ],
         "native_subjects": [],
         "native_effects": [
@@ -252,6 +264,50 @@ class OperationalLocalTests(unittest.TestCase):
             self.assertEqual(result.state, "unresolved")
             self.assertIsNone(result.adjudicated)
             self.assertEqual(result.reasons, ("missing-refusal-behavior-and-eligibility-evidence",))
+
+    def test_two_native_receipts_require_two_accepted_same_attempt_operations(self) -> None:
+        for index in (1, 2):
+            for change in (
+                None,
+                {"status": "pending"},
+                {"status": "rejected"},
+                {"status": "terminal"},
+                {"attempt": OTHER},
+                {"receipt": None},
+            ):
+                with self.subTest(index=index, change=change):
+                    data = payload()
+                    effects = cast(list[dict[str, object]], data["effects"])
+                    if change is None:
+                        effects.pop(index)
+                    else:
+                        effects[index].update(change)
+                    cut = bound(json.dumps(data).encode())
+                    refs = tuple(row.ref for row in cut.observations if row.attempt == ATTEMPT)
+                    result = interpret(
+                        cut,
+                        self.opportunity,
+                        (replace(self.operator, evidence=refs), replace(self.evaluator, evidence=refs)),
+                    )
+                    self.assertEqual(result.state, "unresolved")
+                    self.assertIsNone(result.adjudicated)
+                    self.assertEqual(result.reasons, ("insufficient-ordinary-handoff-evidence",))
+
+    def test_shared_operation_or_uncited_acceptance_cannot_establish_handoff(self) -> None:
+        data = payload()
+        native = cast(list[dict[str, object]], data["native_effects"])
+        native[1]["operation"] = native[0]["operation"]
+        cut = bound(json.dumps(data).encode())
+        for source, refs in (
+            (cut, tuple(row.ref for row in cut.observations if row.attempt == ATTEMPT)),
+            (self.cut, tuple(ref for ref in self.operator.evidence if ref.section != "effects")),
+        ):
+            result = interpret(
+                source,
+                self.opportunity,
+                (replace(self.operator, evidence=refs), replace(self.evaluator, evidence=refs)),
+            )
+            self.assertEqual(result.reasons, ("insufficient-ordinary-handoff-evidence",))
 
     def test_unknown_rubric_cannot_resolve_even_with_complete_handoff(self) -> None:
         opportunity = replace(self.opportunity, rubric_revision="kernel-ordinary-handoff/2")

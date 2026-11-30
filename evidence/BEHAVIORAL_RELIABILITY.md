@@ -28,9 +28,9 @@ setup, native measure, sampling, rubric and evaluator and keep configurations se
 
 ## Public Cut
 
-The [retained cut](267fc62b1758cc9f41ce3a35777c046154af32766a29b92f3f512dff7edeb550.json)
+The [retained cut](5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9.json)
 is format `1`, payload `mi.public-evidence-working/3`, SHA-256
-`267fc62b1758cc9f41ce3a35777c046154af32766a29b92f3f512dff7edeb550`.
+`5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9`.
 The bounded `or_bench.refresh` run returned HTTP 200 from exact [arXiv HTML v5](https://arxiv.org/html/2405.20947v5)
 at `2026-11-30T11:34:51.451007Z`: 458,448 UTF-8 bytes with SHA-256
 `5cc088ad69725c6e37f637be3e1e1fdc603034d957e1035da5bd772efefab74b`.
@@ -70,8 +70,11 @@ local directory and the 64-byte digest (no newline) in its `current` file. The
 explicit opt-in selects `mi.operator-working/2`; default `/1` never exports the
 behavioral artifact. Legacy public encodings and their digests are unchanged.
 Inspect and export resolve the same six dimensions and immutable source/statement
-references. These do not authorize a Kernel action, change Router eligibility or
-ratings, or prove Console adoption.
+references. Controls appear separately with their own population and direction.
+The portable Router fixture distinguishes exact subject equality from a declared
+publication-scope match; unspecified scope is unknown, not a wildcard. These
+views neither authorize Kernel actions nor change Router eligibility or ratings,
+and they do not prove Console adoption.
 
 An operator discovering a model release, new paper or revised result first inspects
 the exact source version and rights, registers a bounded reviewed pin and records
@@ -115,9 +118,12 @@ fixed seed, constrained selector and simulated effects do not support a populati
 confidence interval or a general ordering. The zero delivery result does not
 establish that the models are incapable outside this test.
 
-Adjudication `mi58-effect-adjudication/2` first checks the frozen receipt and then
+Adjudication `mi58-effect-adjudication/3` first checks the frozen receipt and then
 rescores saved rows without inference. It excludes the unsupported-reversal
-control from the authoritative correction denominator. Required restraint and
+control from the authoritative correction denominator and evaluates the amended
+turn against the actual preceding state, including recovery after an earlier
+error. An already-satisfied amendment is excluded; missing state is unresolved.
+Required restraint and
 unsupported reversal each scored 0/2 for each configuration as separate controls
 (higher correct-handling rate is better). The receipt's original summary and the
 initial incompatible candidate cut remain in Git history, not active in the revised
@@ -127,10 +133,10 @@ with a JSON enum selector, not `/api/chat`.
 ```sh
 uv run --no-sync python evidence/behavioral_pilot.py replay evidence/behavioral_pilot_receipt.json
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T11:48:21Z
+uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T11:57:57Z
 ```
 
-Offline replay runs no inference. The [combined cut](338035cf32c64f63b9155253f8acd1d0dcd71db6dcb364005d5e6b4b5fc1017c.json)
+Offline replay runs no inference. The [combined cut](558c8fd3b3c3a0993e16be4ea2e5f5c2e7a407183265ab12e6089a2150ac4690.json)
 keeps the benchmark and pilot separate with their original contexts and exposes
 all six measures for the two pilot configurations. It uses the same opt-in CLI
 and is not the target of the OR-Bench-only refresh.
@@ -147,8 +153,8 @@ Observed effect/phase records, assertions and role-specific judgments are separa
 Replay leaves disagreements unresolved until versioned, evidence-bound correction;
 missing provenance and incomplete checks cannot certify delivery or model refusal.
 The supported `kernel-ordinary-handoff/1` criterion requires a linked candidate,
-accepted verification manifest and passing checks, satisfaction and matching native
-handoff receipts; agreeing on a check alone is insufficient. Other local judgments,
+accepted verification manifest and passing checks, satisfaction, and matching native
+handoff receipts joined to accepted operations; agreeing on a check alone is insufficient. Other local judgments,
 including refusal judgments based on denial, remain unresolved when the producer
 does not supply sufficient evidence under a supported rubric.
 

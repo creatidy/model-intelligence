@@ -76,6 +76,7 @@ def replay(root: Path) -> None:
             "checks",
             "satisfactions",
             "native_effects",
+            "effects",
         }
     )
     operator = Judgment(
@@ -96,7 +97,7 @@ def replay(root: Path) -> None:
         assert result.state == "resolved" and len(result.judgments) == 3
         unbound = inspect_local(raw, expected_sha256=expected)
         assert interpret(unbound, opportunity, (operator, dissent, correction)).state == "unresolved"
-        print("Complete cut: disagreement retained, correction replayed, missing pin unresolved")
+        print("Complete cut: accepted operation joins verified; disagreement, correction and missing pin replayed")
     else:
         checks = tuple(row.ref for row in rows if row.ref.section == "checks")
         assert checks and "satisfactions" not in sections

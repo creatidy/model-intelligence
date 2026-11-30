@@ -47,6 +47,16 @@ class Counts:
 
 
 @dataclass(frozen=True)
+class ControlContext:
+    population_unit: str
+    direction: str
+
+    def __post_init__(self) -> None:
+        if not self.population_unit.strip() or self.direction not in {"higher", "lower"}:
+            raise ValueError("invalid-behavioral-control-context")
+
+
+@dataclass(frozen=True)
 class BehavioralMeasure:
     dimension: str
     evidence_class: str
@@ -65,6 +75,7 @@ class BehavioralMeasure:
     repetitions: int | None
     counts: Counts | None
     limitations: str
+    control: ControlContext | None = None
 
     def __post_init__(self) -> None:
         if self.dimension not in {entry[0] for entry in DIMENSIONS}:
@@ -77,6 +88,8 @@ class BehavioralMeasure:
             ("creatidy-evaluation", "control"),
         }:
             raise ValueError("nonpublic-or-unsupported-behavioral-evidence")
+        if (self.strength == "control") != (self.control is not None):
+            raise ValueError("behavioral-control-context-required-only-on-controls")
         for text in (
             self.study,
             self.population,
@@ -127,4 +140,6 @@ class BehavioralMeasure:
             self.environment or "",
             self.tool_policy or "",
             str(self.repetitions),
+            "" if self.control is None else self.control.population_unit,
+            "" if self.control is None else self.control.direction,
         )

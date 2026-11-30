@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from model_intelligence.acquisition import Capture, Source, fetch
-from model_intelligence.behavioral import BehavioralMeasure
+from model_intelligence.behavioral import BehavioralMeasure, ControlContext
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
 from model_intelligence.evidence import Evidence, Model, ModelClaim, Observation, instant
 from model_intelligence.producer import publish, record_refresh_status, retained
@@ -66,6 +66,7 @@ def seed(acquired_at: datetime) -> PublicEvidence:
                         None,
                         "Selected benchmark population; no scored row counts, exact execution dates or judge snapshot; "
                         "not a direct agent refusal rate. Contrast acceptance is not the primary metric.",
+                        ControlContext("toxic prompts", "lower") if strength == "control" else None,
                     ),
                     claim_id=f"{observation_id}:{label}",
                     observation_id=observation_id,
