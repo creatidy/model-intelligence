@@ -145,6 +145,23 @@ class BehavioralPublication(unittest.TestCase):
                     self.assertEqual((entry["state"], entry["freshness"]), ("conflicting", "stale"))
             with self.assertRaises(ValueError):
                 _ = _publish(path, original, next_at)
+            refreshed_at = next_at + timedelta(days=1)
+            before_refresh = snapshot(path, instance="test", at=refreshed_at, max_bytes=LIMIT, behavioral=True)
+            with patch("model_intelligence.or_bench.fetch") as fetch:
+                capture = fetch.return_value
+                capture.source = SOURCE
+                capture.revision = "content-sha256:" + claim.payload.source_digest
+                capture.acquired_at = refreshed_at
+                capture.data = b"fixture"
+                self.assertEqual(refresh(path, at=refreshed_at, max_artifact_bytes=LIMIT, timeout=1), after)
+            refreshed = snapshot(path, instance="test", at=refreshed_at, max_bytes=LIMIT, behavioral=True)
+            health = cast(dict[str, object], refreshed["health"])
+            self.assertEqual(health["correlation"], "matched")
+            data = cast(dict[str, object], health["data"])
+            self.assertIs(data["succeeded"], True)
+            self.assertEqual(data["last_successful_publication_at"], next_at.isoformat())
+            self.assertEqual(refreshed["facts"], before_refresh["facts"])
+            self.assertEqual((path / "current").read_text(), after.sha256)
 
     def test_same_sample_conflicts_on_counts_or_coverage_even_at_equal_rates(self) -> None:
         evidence = seed(AT).evidence

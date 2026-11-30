@@ -1,6 +1,7 @@
 """Pinned source facts only; no upstream dataset or raw responses are redistributed."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -126,8 +127,18 @@ def refresh(directory: Path, *, at: datetime, max_artifact_bytes: int, timeout: 
             )
             produced = at
         else:
-            # Detect new or misunderstood pins without dropping retained corrections.
-            candidate.check_update(prior[2])
+            # Revalidation verifies the seed at its original acquisition time;
+            # it neither publishes a fresh observation nor replays later corrections.
+            stored = {obs.observation_id: obs for obs in prior[2].evidence.observations}
+            seed_observations = tuple(
+                replace(obs, retrieved_at=stored[obs.observation_id].retrieved_at)
+                if obs.observation_id in stored
+                else obs
+                for obs in candidate.evidence.observations
+            )
+            replace(candidate, evidence=replace(candidate.evidence, observations=seed_observations)).check_update(
+                prior[2]
+            )
         phase = "complete"
     except (ValueError, OSError):
         failure = "or-bench-" + phase + "-failed"
