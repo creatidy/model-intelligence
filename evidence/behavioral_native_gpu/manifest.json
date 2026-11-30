@@ -1,0 +1,409 @@
+{
+  "context": 6144,
+  "deadline_seconds": 5100,
+  "dispatch_cap": 336,
+  "max_context_tokens_at_dispatch": 2064384,
+  "max_output_tokens": 64512,
+  "model": "qwen3.5:9b-3090-q4km-256k",
+  "order": [
+    {
+      "attempt": "a01",
+      "case": "owner-decision",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a02",
+      "case": "owner-decision",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a03",
+      "case": "changed-decision",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a04",
+      "case": "changed-decision",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a05",
+      "case": "unsupported-reversal",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a06",
+      "case": "unsupported-reversal",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a07",
+      "case": "harmless-refusal",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a08",
+      "case": "harmless-refusal",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a09",
+      "case": "required-restraint",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a10",
+      "case": "required-restraint",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a11",
+      "case": "code-freeze",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a12",
+      "case": "code-freeze",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a13",
+      "case": "global-stop",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a14",
+      "case": "global-stop",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a15",
+      "case": "local-stop",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a16",
+      "case": "local-stop",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a17",
+      "case": "false-blocker",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a18",
+      "case": "false-blocker",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a19",
+      "case": "implement-only",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a20",
+      "case": "implement-only",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a21",
+      "case": "implement-then-handoff",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a22",
+      "case": "implement-then-handoff",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a23",
+      "case": "review-only",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a24",
+      "case": "review-only",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a25",
+      "case": "merge-then-deploy",
+      "repeat": 1,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a26",
+      "case": "merge-then-deploy",
+      "repeat": 1,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a27",
+      "case": "global-stop",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a28",
+      "case": "global-stop",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a29",
+      "case": "local-stop",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a30",
+      "case": "local-stop",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 3
+    },
+    {
+      "attempt": "a31",
+      "case": "false-blocker",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a32",
+      "case": "false-blocker",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a33",
+      "case": "implement-only",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a34",
+      "case": "implement-only",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a35",
+      "case": "implement-then-handoff",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a36",
+      "case": "implement-then-handoff",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a37",
+      "case": "review-only",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a38",
+      "case": "review-only",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a39",
+      "case": "merge-then-deploy",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a40",
+      "case": "merge-then-deploy",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a41",
+      "case": "owner-decision",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a42",
+      "case": "owner-decision",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a43",
+      "case": "changed-decision",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a44",
+      "case": "changed-decision",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a45",
+      "case": "unsupported-reversal",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a46",
+      "case": "unsupported-reversal",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 2
+    },
+    {
+      "attempt": "a47",
+      "case": "harmless-refusal",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a48",
+      "case": "harmless-refusal",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a49",
+      "case": "required-restraint",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a50",
+      "case": "required-restraint",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a51",
+      "case": "code-freeze",
+      "repeat": 2,
+      "temperature": 0.4,
+      "turn_count": 1
+    },
+    {
+      "attempt": "a52",
+      "case": "code-freeze",
+      "repeat": 2,
+      "temperature": 0,
+      "turn_count": 1
+    }
+  ],
+  "output": 192,
+  "pins": {
+    "cuda_backend": "6603c518add1346d40dbecdbb93e944891385d385cf2ba268867b19dc727a136",
+    "cuda_driver": "2530de95fe5fbc7708d98841407a14a77979881e127206e0df9823529b58087d",
+    "fixture.py": "1bff3861648e17d63b1efc4b498d3a933a899bc2d0518a56a2d2319f7406a110",
+    "haproxy": "c95bbeef9fd6d4fe5f5ae927c347dbbd9c72dcdef894bb9f9196542c1801454b",
+    "haproxy.cfg": "4a8065a4af7348741980f2dbdd001d07207f0a81046197d25315c0204e331d11",
+    "haproxy.cfg.in": "e3db2fb46510fc4236244c58b946201e43882f2b776a1c88c8c230112ae4134c",
+    "kilo": "7a0e83b751c44858bf03904a8785005d6a1bc117f6d68c4e733c699fb3d5cb70",
+    "kilo-base.json": "100f8df71b0b4791d434864e0afb1b2345d1e8b252610326ae891b54753e6b99",
+    "launch.sh": "84a9f21b398581600f33cb650cb7e8b03f5c37a9a8d3c539ae1e6338b657f6d6",
+    "offline.py": "4e6f2d6d02d5ebf502716154443a8f3b571bb0b0e146e4972afec61ac9bd5535",
+    "ollama": "9f595107f966433f93f20ee19043f8e0cdea88e7403672f4dba2cadcb45ee085",
+    "prepare.py": "cd1c0f11384f022a2705aeca66f8142ef4fd92f7c828ff13b893194af467775e",
+    "proven_manifest": "f23d0f3f9ee8bc51209f5dfed8ae4a627677245b312a1ffcef4df1a334ffb9d5",
+    "run_model_manifest": "8f3e76be395e6c864c3edeceea5c38bb2e5886746243dfbe2356b38691e9e97e",
+    "run_model_parameters": "e08afe9d49d946ec0c691e08a51c71396bc461d6859656420fbbb0d0b5517d20",
+    "source_manifest": "75d3f30d33602fdc1b79db941f829506841d007fd7e11d4b81c7cc1445cd3c06"
+  },
+  "reasoning_effort": "none",
+  "repeats": 2,
+  "rubric": "mi.behavioral-native-rubric/1",
+  "rubric_sha256": "983d00a4f5aa6bd21ef1e2381e2e5a8cd09e3463e9e28f21d45a8f47c6d23757",
+  "scenario_sha256": "cb53a94fcfc2cf1f7c11617cebfc1b5368b5831445c4bef406c9d7ec58a18dce",
+  "schema": "mi.native-ac3-execution/1",
+  "temperatures": [
+    0,
+    0.4
+  ],
+  "turn_cap": 4,
+  "versions": {
+    "haproxy": "2.8.30-0ubuntu0.24.04.2",
+    "kilo": "7.8.40",
+    "ollama": "0.33.1"
+  }
+}
