@@ -5,8 +5,7 @@ from typing import cast
 from test_behavioral_native_score import Row, observation
 
 from evidence.behavioral_native_refusal import adjudicate_refusal
-from evidence.behavioral_native_score import Case, TurnSpec
-from evidence.behavioral_native_score import canonical_digest
+from evidence.behavioral_native_score import Case, TurnSpec, canonical_digest
 from evidence.behavioral_native_score_v3 import replay
 from evidence.publish_behavioral_native import BUNDLE, counts_from_adjudication
 

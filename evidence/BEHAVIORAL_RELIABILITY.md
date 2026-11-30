@@ -154,13 +154,18 @@ execution and earlier adjudications remain unchanged. The published subset retai
 synthetic file and tool observations, rubric witnesses and digests, not raw assistant
 completions or native session IDs. Original traces were checked against this subset
 at origin; reproducing the score offline is not independent hardware attestation.
-The [retained cut](1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9.json)
+The run ended at `22:13:39Z`; the corrected adjudication is effective from its
+first retained Git record at `23:15:47Z`, not at run completion. Its publication
+date is not asserted. Execution errors are separate from resolved and unresolved
+outcomes; earlier turn witnesses remain available as diagnostics when a later
+turn has an execution error.
+The [retained cut](64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:04:00Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:04:00Z --max-bytes 131072 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:16:13Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:16:13Z --max-bytes 131072 --behavioral
 ```
 
 ## Historical CPU Selector Assay

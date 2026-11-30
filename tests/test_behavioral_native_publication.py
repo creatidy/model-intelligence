@@ -1,7 +1,7 @@
 """GPU study publication and replay are deterministic and offline."""
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -9,6 +9,7 @@ from typing import cast
 from portable_operator_consumer import receive
 
 from evidence.publish_behavioral_native import (
+    ADJUDICATED_AT,
     BUNDLE,
     RECEIPT_SHA,
     counts_from_adjudication,
@@ -19,9 +20,29 @@ from evidence.publish_behavioral_native import (
 from model_intelligence.behavioral import Counts
 from model_intelligence.evidence import ModelClaim
 from model_intelligence.operator import canonical, snapshot
+from model_intelligence.projection import effective_at
 
 
 class BehavioralNativePublicationTests(unittest.TestCase):
+    def test_corrected_evidence_is_not_effective_at_measurement_completion(self) -> None:
+        cut = native_cut()
+        observation = next(o for o in cut.evidence.observations if o.source_id == "creatidy-native-gpu-pilot")
+        self.assertEqual(observation.observed_at, datetime.fromisoformat("2026-11-30T22:13:39.954618979Z"))
+        self.assertEqual(observation.retrieved_at, ADJUDICATED_AT)
+        self.assertIsNone(observation.published_at)
+        self.assertFalse(
+            any(
+                c.subject.channel == "local-gpu"
+                for c in effective_at(
+                    cut.evidence,
+                    ADJUDICATED_AT - timedelta(microseconds=1),
+                ).models
+            )
+        )
+        self.assertEqual(
+            sum(c.subject.channel == "local-gpu" for c in effective_at(cut.evidence, ADJUDICATED_AT).models), 20
+        )
+
     def test_documented_gpu_metric_and_control_figures_match_replay(self) -> None:
         _, _, summary = replay_bundle(BUNDLE, RECEIPT_SHA)
         configs = cast(list[dict[str, object]], summary["configurations"])
@@ -62,11 +83,11 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
         self.assertEqual(len(claims), 20)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-11-30T23:04:00Z")
+        at = datetime.fromisoformat("2026-11-30T23:16:13Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9")
+            self.assertEqual(ref.sha256, "64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
             view = snapshot(path, at=at, max_bytes=131072, instance="native", behavioral=True)
@@ -79,7 +100,7 @@ class BehavioralNativePublicationTests(unittest.TestCase):
                 "eligible": 2,
                 "resolved": 0,
                 "numerator": None,
-                "unresolved": 2,
+                "unresolved": 1,
                 "excluded": 24,
                 "execution_errors": 1,
             }

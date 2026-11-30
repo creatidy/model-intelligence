@@ -22,11 +22,13 @@ MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
 WITNESSES_SHA = "3e3117904a7371be363a3378080800f3a8b5b21e978546205c6eb1786289e6c5"
 REFUSAL_WITNESSES_SHA = "48af8cd6f3812919bb5b025df8ef86ab5d1d216a9a8300403f6b553da880b772"
-SUMMARY_SHA = "6a6391678abb26d6adad66a7974b5f0cb470599719bd44bb6cb60ea3b851af88"
+SUMMARY_SHA = "9d42fa613237245cef9b7fb66f0bd87a0f92d0e8382a3d2f10dad0e98a5e4324"
 SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "ca1b34e0c73ad8aef5aaf1694d4b426fb36aeea3/evidence/behavioral_native_gpu/summary-v3.json"
+    "19e8dcfb693667de9c747cb09eef17054e850ce2/evidence/behavioral_native_gpu/summary-v3.json"
 )
+# The pinned commit is the first retained evidence of this corrected adjudication.
+ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
@@ -105,15 +107,13 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
 
 
 def counts_from_adjudication(row: Record) -> Counts:
-    errors = cast(int, row["execution_errors"])
-    # The frozen scorer counts execution errors in its unresolved total.
     return Counts(
         cast(int, row["eligible"]),
         cast(int, row["resolved"]),
         cast(int | None, row["numerator"]) or 0,
-        cast(int, row["unresolved"]) - errors,
+        cast(int, row["unresolved"]),
         cast(int, row["excluded"]),
-        errors,
+        cast(int, row["execution_errors"]),
     )
 
 
@@ -131,7 +131,7 @@ def native_cut() -> PublicEvidence:
         "official",
         "measurement",
         SUMMARY_REFERENCE,
-        finished,
+        ADJUDICATED_AT,
         "public",
         "Apache-2.0",
         observed_at=finished,
@@ -203,7 +203,7 @@ def native_cut() -> PublicEvidence:
                     measure,
                     claim_id=f"{identity}:{temperature}:{name}",
                     observation_id=identity,
-                    effective_from=finished,
+                    effective_from=ADJUDICATED_AT,
                 )
             )
     historical = combined()
