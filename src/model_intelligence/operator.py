@@ -16,6 +16,7 @@ from model_intelligence.contract import (
     BEHAVIORAL_PAYLOAD_SCHEMA,
     NATIVE_PAYLOAD_SCHEMA,
     PublicEvidence,
+    SourceNotice,
     decode_public_evidence,
 )
 from model_intelligence.deltas import projection_delta
@@ -150,16 +151,33 @@ def _health(data: bytes) -> dict[str, object]:
     return raw
 
 
+def _behavioral_withdrawals(public: PublicEvidence, notices: tuple[SourceNotice, ...]) -> frozenset[str]:
+    if not notices:
+        return frozenset()
+    sources = {obs.observation_id: obs.source_id for obs in public.evidence.observations}
+    statement_sources = {
+        f"statement:{claim.claim_id}": sources[claim.observation_id]
+        for claim in public.evidence.claims
+        if isinstance(claim, ModelClaim) and isinstance(claim.payload, BehavioralMeasure)
+    }
+    return frozenset(
+        target.removeprefix("statement:")
+        for notice in notices
+        for target in notice.targets
+        if statement_sources.get(target) == sources[notice.observation_id]
+    )
+
+
 def _behavioral_profiles(
     models: tuple[ModelClaim, ...],
     public: PublicEvidence,
     at: datetime,
     conflicts: tuple[Conflict, ...],
+    withdrawn: frozenset[str],
 ) -> list[dict[str, object]]:
     profiles: dict[Model, dict[tuple[str, str], list[dict[str, object]]]] = {}
     observations = {obs.observation_id: obs for obs in public.evidence.observations}
     conflicted = {identity for conflict in conflicts for identity in conflict.claim_ids}
-    withdrawn = {target for notice in public.active_notices(at) for target in notice.targets}
     for claim in models:
         payload = claim.payload
         if not isinstance(payload, BehavioralMeasure):
@@ -171,7 +189,7 @@ def _behavioral_profiles(
             state = "stale"
         if claim.claim_id in conflicted:
             state = "conflicting"
-        if f"statement:{claim.claim_id}" in withdrawn:
+        if claim.claim_id in withdrawn:
             state = "withdrawn"
         bucket = "controls" if payload.strength == "control" else "evidence"
         dimensions.setdefault((payload.dimension, bucket), []).append(
@@ -285,10 +303,12 @@ def snapshot(
         if checkpoint is None:
             history["relation"] = "initial"
         known = knowledge(public.evidence, at)
-        projection = effective_at(public.evidence, at)
+        notices = public.active_notices(at)
+        withdrawn: frozenset[str] = _behavioral_withdrawals(public, notices) if behavioral else frozenset()
+        projection = effective_at(public.evidence, at, withdrawn_behavioral=withdrawn)
         behavioral_profiles: list[dict[str, object]] = []
         if behavioral:
-            behavioral_profiles = _behavioral_profiles(projection.models, public, at, projection.conflicts)
+            behavioral_profiles = _behavioral_profiles(projection.models, public, at, projection.conflicts, withdrawn)
             facts["behavioral_profiles"] = [
                 {**profile, "reference": _json(reference)} for profile in behavioral_profiles
             ]
@@ -327,7 +347,7 @@ def snapshot(
                 for item in public.evidence.observations
                 if item.fresh_until is None
             ),
-            notices=sorted("notice:" + item.notice_id for item in public.active_notices(at)),
+            notices=sorted("notice:" + item.notice_id for item in notices),
             uncertain_campaigns=sorted("uncertain:" + item.annotation_id for item in public.uncertain_campaigns),
             conflicts=conflicts(projection.conflicts),
             projection=projected,
@@ -342,11 +362,14 @@ def snapshot(
                     supported_payload_schemas=frozenset({payload_schema}),
                 )
                 old.check_update(public)
-                old_projection = effective_at(old.evidence, at)
+                old_withdrawn: frozenset[str] = (
+                    _behavioral_withdrawals(old, old.active_notices(at)) if behavioral else frozenset()
+                )
+                old_projection = effective_at(old.evidence, at, withdrawn_behavioral=old_withdrawn)
                 projected = projection_delta(old_projection, projection)
                 # Compare semantic profiles at the same time, without transport references.
                 behavioral_changed = behavioral and behavioral_profiles != _behavioral_profiles(
-                    old_projection.models, old, at, old_projection.conflicts
+                    old_projection.models, old, at, old_projection.conflicts, old_withdrawn
                 )
                 history.update(
                     relation="same" if old_ref == reference else "extension",

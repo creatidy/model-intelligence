@@ -11,6 +11,7 @@ from portable_operator_consumer import Object, behavioral_fixtures, decode, rece
 
 AT = "2026-11-30T11:00:00+00:00"
 LATER = "2026-12-01T11:00:00+00:00"
+AFTER = "2026-12-02T11:00:00+00:00"
 LIMIT = 128_000
 PUBLIC = "mi.public-evidence-working/3"
 OPERATOR = "mi.operator-working/2"
@@ -658,39 +659,67 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                     self.assertEqual(bad.diagnostics, ("behavioral-publication-nonpublic-observation",))
                     self.assertIs(bad.state, good.state)
 
-    def test_stale_conflicting_and_withdrawn_evidence_remains_attributed(self) -> None:
-        root, frame, payload, _ = fixture()
-        same = dict(population=embedded(payload)["population"], sampling=deepcopy(embedded(payload)["sampling"]))
-        embedded(payload, 1).update(same)
-        group = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
-        group[1]["measure"].update(same)
-        for row in group:
-            row.update(state="conflicting", freshness="stale")
-        payload["notices"] = [
-            dict(
+    def test_behavioral_withdrawal_uses_target_source_and_recomputes_conflicts(self) -> None:
+        for issuer in ("example-source", "independent"):
+            root, frame, payload, _ = fixture()
+            same = dict(population=embedded(payload)["population"], sampling=deepcopy(embedded(payload)["sampling"]))
+            embedded(payload, 1).update(same)
+            group = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
+            group[1]["measure"].update(same)
+            notice_origin: Object = dict(
+                payload["observations"][0], id="issuer", source=issuer, reference="https://example.invalid/notice"
+            )
+            payload["observations"].append(notice_origin)
+            if issuer == "independent":
+                payload["applicability"]["source_ids"].append(issuer)
+            frame["sources"].append(dict(source_id=issuer, reference=notice_origin["reference"], revision=PIN))
+            revoked = dict(
                 id="n",
-                origin="o",
+                origin="issuer",
                 targets=["statement:a"],
                 effective=LATER,
                 action="revocation",
                 reported_critical=True,
                 replaces=None,
             )
-        ]
-        frame["members"].append("notice:n")
-        root["evaluated_at"] = LATER
-        root["facts"].update(stale=["observation:o"], notices=["notice:n"])
-        group[0]["state"] = "withdrawn"
-        for key in ("steerability", "delivery-reliability"):
-            first(root, key).update(state="stale", freshness="stale")
-        set_conflicts(root, conflict_row("over-refusal", "hard subset", "value", "a", "b"))
-        bind(root, frame, payload)
-        result = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
-        self.assertEqual(result.disposition, "accepted", result.diagnostics)
-        group[1]["state"] = "stale"  # A forged profile cannot hide the conflict.
-        rejected = receive(result.state, wire(root), max_bytes=LIMIT, behavioral=True)
-        self.assertEqual(rejected.disposition, "rejected")
-        self.assertIs(rejected.state, result.state)
+            payload["notices"] = [
+                revoked,
+                dict(revoked, id="r", effective=AFTER, action="retraction", reported_critical=None, replaces="n"),
+            ]
+            frame["members"].extend(["observation:issuer", "notice:n", "notice:r"])
+            bind(root, frame, payload)
+            conflict = conflict_row("over-refusal", "hard subset", "value", "a", "b")
+            for at in (AT, LATER, AFTER):
+                with self.subTest(issuer=issuer, at=at):
+                    withdrawn = at == LATER and issuer == "example-source"
+                    freshness = "bounded" if at == AT else "stale"
+                    root["evaluated_at"] = at
+                    facts: Object = root["facts"]
+                    facts.update(
+                        stale=[] if at == AT else ["observation:issuer", "observation:o"],
+                        notices=["notice:n"] if at == LATER else [],
+                    )
+                    group[0].update(state="withdrawn" if withdrawn else "conflicting", freshness=freshness)
+                    group[1].update(state="stale" if withdrawn else "conflicting", freshness=freshness)
+                    first(root, "steerability").update(state="reported" if at == AT else "stale", freshness=freshness)
+                    first(root, "delivery-reliability").update(
+                        state="unknown" if at == AT else "stale", freshness=freshness
+                    )
+                    expected = [] if withdrawn else [conflict]
+                    set_conflicts(root, *expected)
+                    good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+                    self.assertEqual(good.disposition, "accepted", good.diagnostics)
+                    for target in (facts, facts["projection"]):
+                        target["conflicts"] = [conflict] if withdrawn else []
+                        bad = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                        self.assertEqual(bad.diagnostics, ("behavioral-conflict-binding",))
+                        self.assertIs(bad.state, good.state)
+                        target["conflicts"] = expected
+                    bad_root = deepcopy(root)
+                    first(bad_root)["state"] = "conflicting" if withdrawn else "withdrawn"
+                    bad = receive(good.state, wire(bad_root), max_bytes=LIMIT, behavioral=True, resync=True)
+                    self.assertEqual(bad.diagnostics, ("behavioral-status-binding",))
+                    self.assertIs(bad.state, good.state)
 
     def test_temporal_summaries_bind_retained_knowledge_and_effective_time(self) -> None:
         root, frame, payload, _ = fixture()

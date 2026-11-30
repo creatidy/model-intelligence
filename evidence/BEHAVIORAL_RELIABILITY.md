@@ -169,6 +169,10 @@ withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
 boundary, not from run completion. The notices cite the correction that
 establishes their respective boundaries.
+Only a notice from the source of a behavioral statement withdraws it. The
+statement stays visible as withdrawn but no longer contributes to current
+conflicts. An active notice from another source stays in the notice list as an
+attributed diagnostic; resolve its origin and targets in the embedded cut.
 
 ```sh
 out=$(mktemp -d)

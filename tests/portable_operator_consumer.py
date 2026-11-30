@@ -964,9 +964,8 @@ def _verify_behavioral_temporal_facts(facts: Object, cut: _Cut, at: datetime) ->
 
 
 def _profile_status(
-    cut: _Cut, at: datetime, effective: dict[str, Object], conflicting: set[str]
+    cut: _Cut, at: datetime, effective: dict[str, Object], conflicting: set[str], withdrawn: set[str]
 ) -> dict[str, tuple[str, str]]:
-    withdrawn = {ref for row in _active_notices(cut, at) for ref in row["targets"]}
     result: dict[str, tuple[str, str]] = {}
     for key, row in effective.items():
         freshness = _freshness(cut.groups["observation"][row["origin"]], at)
@@ -975,7 +974,7 @@ def _profile_status(
             state = "stale"
         if f"statement:{key}" in conflicting:
             state = "conflicting"
-        if f"statement:{key}" in withdrawn:
+        if key in withdrawn:
             state = "withdrawn"
         result[key] = state, freshness
     return result
@@ -994,10 +993,22 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
     projected = {ref.removeprefix("statement:") for ref in cast(list[str], facts["projection"]["models"])}
     if {key for key in projected if _is_behavioral(statements[key])} != effective.keys():
         _fail("behavioral-projection-members")
-    expected_conflicts = _behavioral_conflicts(statements, effective)
+    observations = cut.groups["observation"]
+    withdrawn: set[str] = set()
+    for notice in _active_notices(cut, at):
+        issuer = observations[notice["origin"]]["source"]
+        for ref in cast(list[str], notice["targets"]):
+            key = ref.removeprefix("statement:")
+            if key != ref and key in effective and observations[effective[key]["origin"]]["source"] == issuer:
+                withdrawn.add(key)
+    expected_conflicts = _behavioral_conflicts(
+        statements, {key: row for key, row in effective.items() if key not in withdrawn}
+    )
     for rows in (facts["conflicts"], facts["projection"]["conflicts"]):
         _verify_behavioral_conflicts(rows, statements, expected_conflicts)
-    statuses = _profile_status(cut, at, effective, {ref for _, _, refs in expected_conflicts for ref in refs})
+    statuses = _profile_status(
+        cut, at, effective, {ref for _, _, refs in expected_conflicts for ref in refs}, withdrawn
+    )
     subjects: set[bytes] = set()
     seen: set[str] = set()
     entry: dict[str, Rule] = dict(
