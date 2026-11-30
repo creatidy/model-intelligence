@@ -21,6 +21,7 @@ type Validator = Callable[[Any], Any]
 type Rule = Validator | dict[str, Rule] | list[Rule] | tuple[str, ...] | str | int | bool | None
 type Disposition = Literal["accepted", "duplicate", "resync-required", "rejected"]
 type History = Literal["initial", "same", "extension", "gap", "unavailable"]
+type BehavioralConflict = tuple[tuple[str, ...], str, tuple[str, ...]]
 
 BEHAVIORAL_OPERATOR_SCHEMA = "mi.operator-working/2"
 BEHAVIORAL_PUBLIC_SCHEMA = "mi.public-evidence-working/3"
@@ -204,7 +205,7 @@ def _percent(value: Any) -> Decimal:
     return result
 
 
-_COMPARISON = (
+_BEHAVIORAL_LABELS = (
     "dimension",
     "evidence_class",
     "strength",
@@ -214,9 +215,6 @@ _COMPARISON = (
     "evaluator",
     "native_metric",
     "unit",
-    "environment",
-    "tool_policy",
-    "repetitions",
 )
 _COUNTS: dict[str, Rule] = dict.fromkeys(
     ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"), _count
@@ -479,6 +477,40 @@ def _statement(value: Any, schema: str) -> Object:
     return obj
 
 
+def _behavioral_subject(row: Object) -> tuple[str, ...]:
+    """Serialize the dimension key used by operator conflict subjects, not the profile object."""
+    model = _profile_subject(row["subject"])
+    prefix = ("model", *(cast(str, model[key]) for key in ("model_id", "provider_id", "provider_model_id")))
+    context = tuple(
+        model[key]
+        for key in (
+            "physical_model_id",
+            "revision",
+            "channel",
+            "interface_id",
+            "interface_provider_id",
+            "interface_version",
+            "configuration",
+        )
+    )
+    if any(item is not None for item in context):
+        prefix = (*prefix, "applicability", json.dumps(context, ensure_ascii=True, separators=(",", ":")))
+    measure: Object = row["value"]
+    labels = tuple(cast(str, measure[key]) for key in _BEHAVIORAL_LABELS)
+    control: Object | None = measure["control"]
+    return (
+        *prefix,
+        "behavioral",
+        *(cast(str, measure["sampling"][key]) for key in _SAMPLING_FIELDS),
+        *labels,
+        cast(str | None, measure["environment"]) or "",
+        cast(str | None, measure["tool_policy"]) or "",
+        str(measure["repetitions"]),
+        "" if control is None else cast(str, control["population_unit"]),
+        "" if control is None else cast(str, control["direction"]),
+    )
+
+
 def _dimension(row: Object) -> tuple[Any, ...]:
     """Independent declared comparability keys, not temporal projection selection."""
     subject = json.dumps(row["subject"], sort_keys=True, separators=(",", ":"))
@@ -489,20 +521,16 @@ def _dimension(row: Object) -> tuple[Any, ...]:
         return kind, subject, row["campaign"]
     value = row["value"]
     tag = value["kind"]
+    if tag == "behavioral":
+        return _behavioral_subject(row)
     keys = {
         "money": ("currency", "unit"),
         "capability": ("name",),
         "surface": ("capability",),
         "benchmark": ("name", "version", "method", "configuration", "unit"),
         "native-limit": ("dimension", "meaning", "unit", "basis"),
-        "behavioral": _COMPARISON,
     }[tag]
-    identity = (kind, subject, tag, *(value[key] for key in keys))
-    if tag == "behavioral":
-        identity = (*identity, *(value["sampling"][field] for field in _SAMPLING_FIELDS))
-        if value["control"] is not None:
-            return (*identity, value["control"]["population_unit"], value["control"]["direction"])
-    return identity
+    return kind, subject, tag, *(value[key] for key in keys)
 
 
 def _same_observation(before: Object, after: Object) -> bool:
@@ -856,30 +884,56 @@ def _profile_subject(subject: Object) -> Object:
     )
 
 
-def _profile_status(cut: _Cut, at: datetime, effective: dict[str, Object]) -> dict[str, tuple[str, str]]:
-    values: dict[tuple[tuple[Any, ...], str], list[tuple[str, object]]] = {}
-    branches: dict[str, list[str]] = {}
+def _behavioral_conflicts(statements: dict[str, Object], effective: dict[str, Object]) -> set[BehavioralConflict]:
+    values: dict[tuple[tuple[str, ...], str], list[tuple[str, object]]] = {}
+    branches: dict[tuple[tuple[str, ...], str], list[str]] = {}
     for key, row in effective.items():
+        ref = f"statement:{key}"
         measure: Object = row["value"]
         value: str | None = measure["value"]
         counts: Object | None = measure["counts"]
         size: int | None = measure["sample_size"]
-        identity = _dimension(row)
+        subject = _behavioral_subject(row)
         for field, assertion in (
             ("value", None if value is None else _percent(value)),
             ("counts", None if counts is None else tuple(cast(int, counts[field]) for field in _COUNTS)),
             ("sample_size", size),
         ):
             if assertion is not None:
-                values.setdefault((identity, field), []).append((key, assertion))
+                values.setdefault((subject, field), []).append((ref, assertion))
         ancestor = row
         while ancestor["replaces"] is not None:
-            ancestor = cut.groups["statement"][ancestor["replaces"]]
-        branches.setdefault(ancestor["id"], []).append(key)
-    conflicting = {key for group in branches.values() if len(group) > 1 for key in group}
-    for group in values.values():
-        if len({value for _, value in group}) > 1:
-            conflicting.update(key for key, _ in group)
+            ancestor = statements[ancestor["replaces"]]
+        branches.setdefault((subject, ancestor["id"]), []).append(ref)
+    return {(subject, "lineage", tuple(sorted(refs))) for (subject, _), refs in branches.items() if len(refs) > 1} | {
+        (subject, field, tuple(sorted(ref for ref, _ in candidates)))
+        for (subject, field), candidates in values.items()
+        if len({value for _, value in candidates}) > 1
+    }
+
+
+def _verify_behavioral_conflicts(
+    rows: list[Object], statements: dict[str, Object], expected: set[BehavioralConflict]
+) -> None:
+    actual: set[BehavioralConflict] = set()
+    for row in rows:
+        subject = tuple(cast(list[str], row["subject"]))
+        refs = tuple(cast(list[str], row["claim_ids"]))
+        tagged = subject[:1] == ("model",) and (
+            subject[4:5] == ("behavioral",) or subject[4:7:2] == ("applicability", "behavioral")
+        )
+        if tagged or any(_is_behavioral(statements[ref.removeprefix("statement:")]) for ref in refs):
+            key = (subject, cast(str, row["field"]), refs)
+            if key in actual:
+                _fail("behavioral-conflict-binding")
+            actual.add(key)
+    if actual != expected:
+        _fail("behavioral-conflict-binding")
+
+
+def _profile_status(
+    cut: _Cut, at: datetime, effective: dict[str, Object], conflicting: set[str]
+) -> dict[str, tuple[str, str]]:
     notices = [row for row in cut.groups["notice"].values() if _date(row["effective"]) <= at]
     suppressed = {row["replaces"] for row in notices}
     withdrawn = {
@@ -896,7 +950,7 @@ def _profile_status(cut: _Cut, at: datetime, effective: dict[str, Object]) -> di
         state = "unknown" if row["value"]["value"] is None else "reported"
         if stale:
             state = "stale"
-        if key in conflicting:
+        if f"statement:{key}" in conflicting:
             state = "conflicting"
         if f"statement:{key}" in withdrawn:
             state = "withdrawn"
@@ -917,7 +971,10 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
     projected = {ref.removeprefix("statement:") for ref in cast(list[str], facts["projection"]["models"])}
     if {key for key in projected if _is_behavioral(statements[key])} != effective.keys():
         _fail("behavioral-projection-members")
-    statuses = _profile_status(cut, at, effective)
+    expected_conflicts = _behavioral_conflicts(statements, effective)
+    for rows in (facts["conflicts"], facts["projection"]["conflicts"]):
+        _verify_behavioral_conflicts(rows, statements, expected_conflicts)
+    statuses = _profile_status(cut, at, effective, {ref for _, _, refs in expected_conflicts for ref in refs})
     subjects: set[bytes] = set()
     seen: set[str] = set()
     entry: dict[str, Rule] = dict(

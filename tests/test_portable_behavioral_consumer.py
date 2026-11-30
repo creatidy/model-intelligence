@@ -196,6 +196,46 @@ def embedded(payload: Object, i: int = 0) -> Object:
     return cast(Object, payload["statements"][i]["value"])
 
 
+def conflict_row(dimension: str, population: str, field: str, *ids: str) -> Object:
+    owned = dimension != "over-refusal"
+    return dict(
+        subject=[
+            "model",
+            "example",
+            "synthetic",
+            "requested",
+            "applicability",
+            '[null,"build","local","harness","synthetic","1",[["effort","none"]]]',
+            "behavioral",
+            "example-source",
+            population,
+            "1",
+            "frozen-sample",
+            dimension,
+            "creatidy-evaluation" if owned else "public",
+            "direct" if owned else "proxy",
+            "fixture",
+            population,
+            "v1",
+            "synthetic",
+            "original label",
+            "%",
+            "local" if owned else "",
+            "fake effects" if owned else "",
+            "2" if owned else "None",
+            "",
+            "",
+        ],
+        field=field,
+        claim_ids=[f"statement:{key}" for key in ids],
+    )
+
+
+def set_conflicts(root: Object, *rows: Object) -> None:
+    root["facts"]["conflicts"] = deepcopy(list(rows))
+    root["facts"]["projection"]["conflicts"] = deepcopy(list(rows))
+
+
 class PortableBehavioralConsumerTest(unittest.TestCase):
     def test_three_fixtures_and_context_matching(self) -> None:
         root, _, _, expected_subject = fixture()
@@ -424,10 +464,16 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 self.assertIs(result.state, state)
 
     def test_equal_rates_cannot_hide_counts_or_sample_coverage_conflicts(self) -> None:
-        for index, dimension, changed, baseline_state in (
-            (2, "steerability", dict(sample_size=2, counts=dict(eligible=2, resolved=2)), "reported"),
-            (3, "delivery-reliability", dict(counts=dict(unresolved=0, execution_errors=1)), "unknown"),
-            (0, "over-refusal", dict(sample_size=100), "reported"),
+        for index, dimension, changed, fields, baseline_state in (
+            (
+                2,
+                "steerability",
+                dict(sample_size=2, counts=dict(eligible=2, resolved=2)),
+                ("counts", "sample_size"),
+                "reported",
+            ),
+            (3, "delivery-reliability", dict(counts=dict(unresolved=0, execution_errors=1)), ("counts",), "unknown"),
+            (0, "over-refusal", dict(sample_size=100), ("sample_size",), "reported"),
         ):
             with self.subTest(dimension=dimension):
                 root, frame, payload, _ = fixture()
@@ -449,6 +495,10 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 row["state"] = "conflicting"
                 alternate = dict(row, statement=ref, measure={k: v for k, v in measure.items() if k != "kind"})
                 profile(root)["dimensions"][dimension]["evidence"].append(alternate)
+                set_conflicts(
+                    root,
+                    *(conflict_row(dimension, measure["population"], field, "abcd"[index], "e") for field in fields),
+                )
                 bind(root, frame, payload)
                 good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
                 self.assertEqual(good.disposition, "accepted", good.diagnostics)
@@ -456,6 +506,85 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 forged = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True)
                 self.assertEqual(forged.diagnostics, ("behavioral-status-binding",))
                 self.assertIs(forged.state, good.state)
+
+    def test_exact_conflict_lists_cannot_be_omitted_or_relabelled(self) -> None:
+        root, frame, payload, _ = fixture()
+        baseline = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(baseline.disposition, "accepted", baseline.diagnostics)
+
+        a = embedded(payload)
+        b = embedded(payload, 1)
+        b.update(population=a["population"], sampling=deepcopy(a["sampling"]))
+        entries = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
+        entries[0]["state"] = "conflicting"
+        entries[1].update(state="conflicting", measure={k: v for k, v in b.items() if k != "kind"})
+        expected = conflict_row("over-refusal", "hard subset", "value", "a", "b")
+        set_conflicts(root, expected)
+        bind(root, frame, payload)
+        good = receive(baseline.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+        self.assertEqual(good.disposition, "accepted", good.diagnostics)
+
+        wrong_subject = list(expected["subject"])
+        wrong_subject[10] = "different-sample"
+        wrong_context = list(expected["subject"])
+        wrong_context[5] = wrong_context[5].replace('"none"', "null")
+        for label, rows in (
+            ("omitted", []),
+            ("wrong-field", [dict(expected, field="counts")]),
+            ("wrong-dimension-key", [dict(expected, subject=wrong_subject)]),
+            ("wrong-model-context", [dict(expected, subject=wrong_context)]),
+            ("wrong-tag", [dict(expected, subject=["not-a-model"])]),
+            ("mixed-group", [dict(expected, claim_ids=["statement:a", "statement:c"])]),
+            ("too-few-ids", [dict(expected, claim_ids=["statement:a"])]),
+            ("spurious", [expected, dict(expected, claim_ids=[])]),
+            ("duplicate", [expected, expected]),
+        ):
+            for path in ("facts", "projection", "both"):
+                with self.subTest(path=path, mutation=label):
+                    bad = deepcopy(root)
+                    if path != "projection":
+                        bad["facts"]["conflicts"] = rows
+                    if path != "facts":
+                        bad["facts"]["projection"]["conflicts"] = rows
+                    result = receive(baseline.state, wire(bad), max_bytes=LIMIT, behavioral=True, resync=True)
+                    self.assertEqual(
+                        (result.disposition, result.diagnostics), ("rejected", ("behavioral-conflict-binding",))
+                    )
+                    self.assertIs(result.state, baseline.state)
+
+    def test_lineage_conflict_binds_only_effective_heads_of_one_root(self) -> None:
+        root, frame, payload, _ = fixture()
+        original: Object = payload["statements"][0]
+        for key, parent, effective in (("e", "a", AT), ("f", "e", AT), ("g", "a", AT), ("h", "f", LATER)):
+            payload["statements"].append(dict(deepcopy(original), id=key, replaces=parent, effective=effective))
+            frame["members"].append(f"statement:{key}")
+        # Equal values with different decimal spellings are not a value conflict.
+        embedded(payload, 5)["value"] = "4.200"
+        facts: Object = root["facts"]
+        facts.update(
+            latest=["statement:b", "statement:c", "statement:d", "statement:g", "statement:h"], future=["statement:h"]
+        )
+        facts["projection"]["models"] = ["statement:b", "statement:c", "statement:d", "statement:f", "statement:g"]
+        group: Object = profile(root)["dimensions"]["over-refusal"]
+        original_entry: Object = group["evidence"].pop(0)
+        for index, key in ((5, "f"), (6, "g")):
+            measure = {k: v for k, v in embedded(payload, index).items() if k != "kind"}
+            group["evidence"].append(
+                dict(original_entry, statement=f"statement:{key}", state="conflicting", measure=measure)
+            )
+        expected = conflict_row("over-refusal", "hard subset", "lineage", "f", "g")
+        set_conflicts(root, expected)
+        bind(root, frame, payload)
+        good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(good.disposition, "accepted", good.diagnostics)
+        for claimed in ((), ("statement:a", "statement:g"), ("statement:g", "statement:h")):
+            for path in (facts, facts["projection"]):
+                with self.subTest(claimed=claimed, path="facts" if path is facts else "projection"):
+                    path["conflicts"] = [dict(expected, claim_ids=list(claimed))] if claimed else []
+                    result = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True)
+                    self.assertEqual(result.diagnostics, ("behavioral-conflict-binding",))
+                    self.assertIs(result.state, good.state)
+                    path["conflicts"] = [deepcopy(expected)]
 
     def test_identical_labels_do_not_join_distinct_sampling_identities(self) -> None:
         for field in ("source_id", "population_id", "population_version", "sample_id"):
@@ -554,6 +683,7 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
         group[0]["state"] = "withdrawn"
         for key in ("steerability", "delivery-reliability"):
             first(root, key).update(state="stale", freshness="stale")
+        set_conflicts(root, conflict_row("over-refusal", "hard subset", "value", "a", "b"))
         bind(root, frame, payload)
         result = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
         self.assertEqual(result.disposition, "accepted", result.diagnostics)
