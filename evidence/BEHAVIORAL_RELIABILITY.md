@@ -146,6 +146,11 @@ caller-held digest and allowlisted producer revision, not a producer signature.
 Observed effect/phase records, assertions and role-specific judgments are separate.
 Replay leaves disagreements unresolved until versioned, evidence-bound correction;
 missing provenance and incomplete checks cannot certify delivery or model refusal.
+The supported `kernel-ordinary-handoff/1` criterion requires a linked candidate,
+accepted verification manifest and passing checks, satisfaction and matching native
+handoff receipts; agreeing on a check alone is insufficient. Other local judgments,
+including refusal judgments based on denial, remain unresolved when the producer
+does not supply sufficient evidence under a supported rubric.
 
 ```sh
 bash tools/verify-kernel-export.sh "$kernel_checkout" /tmp/kilo/mi58-managed

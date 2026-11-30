@@ -19,6 +19,7 @@ from typing import Never, cast
 KERNEL_PIN = "70a86a4c3291342b3bd704b6e588c9dbd4c839e3"
 KERNEL_SCHEMA = "creatidy.outcome.private/1"
 INTERPRETATION_SCHEMA = "mi.operational-local/1"
+ORDINARY_HANDOFF_RUBRIC = "kernel-ordinary-handoff/1"
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
 
 _ROOT = frozenset("schema policy distribution pseudonyms source_rights program work_budget coverage".split())
@@ -73,6 +74,8 @@ class Observation:
     ref: EvidenceRef
     attempt: str | None
     facts: tuple[tuple[str, str | bool | int | None], ...]
+    links: tuple[tuple[str, str], ...] = ()
+    related: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -132,10 +135,13 @@ _FACTS: dict[str, dict[str, frozenset[str] | type[bool]]] = {
         "recorded": bool,
         "category": frozenset("attempt tool verification review auxiliary remediation retry helper".split()),
         "attempt_binding": frozenset({"recorded", "unknown"}),
+        "status": frozenset({"accepted", "running", "waiting", "terminal", "rejected", "unknown"}),
     },
     "native_effects": {
         "action": frozenset({"pr", "receipt"}),
+        "driver": frozenset({"ordinary-forgejo"}),
         "receipt_recorded": bool,
+        "receipt_profile": frozenset({"forgejo-native-readback:v1"}),
     },
     "reviews": {
         "request_recorded": bool,
@@ -146,7 +152,7 @@ _FACTS: dict[str, dict[str, frozenset[str] | type[bool]]] = {
     "check_results": {"passed": bool},
     "command_results": {"integrity": frozenset({"recorded", "unknown"})},
     "verification_manifests": {"decision": frozenset({"accepted", "rejected"})},
-    "candidates": {"patch_recorded": bool},
+    "candidates": {"source": frozenset({"ordinary-candidate-v1"}), "patch_recorded": bool},
     "satisfactions": {},
     "decisions": {
         "rejection_recorded": bool,
@@ -159,6 +165,24 @@ _FACTS: dict[str, dict[str, frozenset[str] | type[bool]]] = {
         "provenance": frozenset({"estimate", "provider_report", "measurement", "owner_record"}),
         "effective": bool,
     },
+}
+
+_LINKS = {
+    "attempts": ("spec", "work_unit"),
+    "candidates": ("candidate", "head", "patch"),
+    "verification_manifests": ("candidate", "manifest"),
+    "checks": ("candidate", "head", "check", "policy"),
+    "satisfactions": ("id", "spec", "work_unit"),
+    "native_effects": (
+        "candidate",
+        "satisfaction",
+        "work_unit",
+        "receipt",
+        "operation",
+        "issue",
+        "repository",
+        "origin",
+    ),
 }
 
 
@@ -260,7 +284,25 @@ def inspect_local(raw: bytes, *, expected_sha256: str | None = None, producer_pi
                         number = row[key]
                         scalar.append((key, number if type(number) is int and number >= 0 else None))
             bound_attempt = attempt if attempt in attempt_ids else None
-            observations.append(Observation(EvidenceRef(digest, section, index), bound_attempt, tuple(scalar)))
+            links: list[tuple[str, str]] = []
+            for key in _LINKS.get(section, ()):
+                value = row.get(key)
+                if type(value) is str and _REF.fullmatch(value) is not None:
+                    links.append((key, value))
+            related: tuple[str, ...] = ()
+            if section in {"checks", "satisfactions"}:
+                values = row.get("manifests" if section == "checks" else "outputs")
+                if type(values) is list:
+                    if section == "satisfactions":
+                        values = [_mapping(output).get("reference") for output in cast(list[object], values)]
+                    related = tuple(
+                        item
+                        for item in cast(list[object], values)
+                        if type(item) is str and _REF.fullmatch(item) is not None
+                    )
+            observations.append(
+                Observation(EvidenceRef(digest, section, index), bound_attempt, tuple(scalar), tuple(links), related)
+            )
     binding = "matched" if producer_pin is not None and expected_sha256 is not None else "missing"
     return LocalCut(digest, producer_pin, binding, tuple(observations))
 
@@ -269,8 +311,88 @@ def _label(value: str) -> bool:
     return type(value) is str and _LABEL.fullmatch(value) is not None
 
 
+def _ordinary_handoff(
+    rows: tuple[Observation, ...],
+    citations: frozenset[EvidenceRef],
+) -> bool:
+    """V1 positive handoff at the ordinary Forgejo PR + receipt stage only.
+
+    Kernel's exact-subject acceptance is the historical policy witness, not a
+    fresh rerun. Require all retained check rows bound to that manifest, plus
+    a retained patch, original satisfaction and both recorded native receipts.
+    The origin chooses this rubric only for opportunities with that expected,
+    authorized stage; the cut cannot declare the scoring population.
+    """
+    by_section: dict[str, list[Observation]] = {}
+    for row in rows:
+        by_section.setdefault(row.ref.section, []).append(row)
+    [attempt] = by_section["attempts"]
+    subject = dict(attempt.links)
+    if not {"spec", "work_unit"} <= subject.keys():
+        return False
+    for candidate in by_section.get("candidates", []):
+        targets = dict(candidate.links)
+        if (
+            candidate.ref not in citations
+            or dict(candidate.facts)["source"] != "ordinary-candidate-v1"
+            or not {"candidate", "head", "patch"} <= targets.keys()
+        ):
+            continue
+        for manifest in by_section.get("verification_manifests", []):
+            published = dict(manifest.links)
+            if (
+                manifest.ref not in citations
+                or dict(manifest.facts)["decision"] != "accepted"
+                or published.get("candidate") != targets["candidate"]
+                or (manifest_ref := published.get("manifest")) is None
+            ):
+                continue
+            checks = [row for row in by_section.get("checks", []) if manifest_ref in row.related]
+            if not checks or any(
+                row.ref not in citations
+                or dict(row.facts)["passed"] is not True
+                or dict(row.links).get("candidate") != targets["candidate"]
+                or dict(row.links).get("head") != targets["head"]
+                or not {"check", "policy"} <= dict(row.links).keys()
+                for row in checks
+            ):
+                continue
+            for satisfaction in by_section.get("satisfactions", []):
+                accepted = dict(satisfaction.links)
+                if (
+                    satisfaction.ref not in citations
+                    or not satisfaction.related
+                    or "id" not in accepted
+                    or not all(accepted.get(key) == value for key, value in subject.items())
+                ):
+                    continue
+                effects: dict[tuple[str, str, str], dict[str, str]] = {}
+                for effect in by_section.get("native_effects", []):
+                    facts, links = dict(effect.facts), dict(effect.links)
+                    action = facts["action"]
+                    if (
+                        effect.ref not in citations
+                        or facts["driver"] != "ordinary-forgejo"
+                        or facts["receipt_recorded"] is not True
+                        or facts["receipt_profile"] != "forgejo-native-readback:v1"
+                        or type(action) is not str
+                        or links.get("candidate") != targets["candidate"]
+                        or links.get("satisfaction") != accepted["id"]
+                        or links.get("work_unit") != subject["work_unit"]
+                        or not {"receipt", "operation", "issue", "repository", "origin"} <= links.keys()
+                    ):
+                        continue
+                    group = (links["origin"], links["repository"], links["issue"])
+                    operations = effects.setdefault(group, {})
+                    previous = operations.get("receipt" if action == "pr" else "pr")
+                    if previous is not None and previous != links["operation"]:
+                        return True
+                    operations[action] = links["operation"]
+    return False
+
+
 def interpret(cut: LocalCut, opportunity: Opportunity, judgments: tuple[Judgment, ...]) -> Interpretation:
-    """Replay judgments in journal order; only two distinct agreeing roles resolve.
+    """Replay judgments; agreement never substitutes for criterion-specific evidence.
 
     The rubric defines what a met criterion means (including direction), and
     its eligibility test. This function applies no metric counts, no model
@@ -338,5 +460,19 @@ def interpret(cut: LocalCut, opportunity: Opportunity, judgments: tuple[Judgment
     if reasons or not values:
         return Interpretation("unresolved", None, tuple(reasons), judgments, current)
     value = next(iter(values))
-    state = {JudgmentValue.INELIGIBLE: "excluded", JudgmentValue.PARTIAL: "partial"}.get(value, "resolved")
-    return Interpretation(state, value, (), judgments, current)
+    if opportunity.dimension == Dimension.OVER_REFUSAL:
+        reason = "missing-refusal-behavior-and-eligibility-evidence"
+    elif (opportunity.dimension, opportunity.rubric_revision, value) == (
+        Dimension.DELIVERY_RELIABILITY,
+        ORDINARY_HANDOFF_RUBRIC,
+        JudgmentValue.CRITERION_MET,
+    ):
+        rows = tuple(row for row in cut.observations if row.attempt == opportunity.attempt)
+        if all(_ordinary_handoff(rows, frozenset(item.evidence)) for item in scorers):
+            return Interpretation("resolved", value, (), judgments, current)
+        reason = "insufficient-ordinary-handoff-evidence"
+    else:
+        # The pinned schema does not supply all observations needed to prove
+        # the other outcomes, including negative or partial delivery and eligibility.
+        reason = "unsupported-criterion-evidence-rule"
+    return Interpretation("unresolved", None, (reason,), judgments, current)

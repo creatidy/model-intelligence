@@ -6,10 +6,12 @@ import hashlib
 import json
 import unittest
 from dataclasses import replace
+from typing import cast
 
 from model_intelligence.operational_local import (
     KERNEL_PIN,
     KERNEL_SCHEMA,
+    ORDINARY_HANDOFF_RUBRIC,
     Dimension,
     Judgment,
     JudgmentValue,
@@ -26,7 +28,14 @@ OTHER = "hmac-sha256:" + "2" * 64
 SENTINEL = "SYNTHETIC-UNSUPPORTED-PRIVATE-CONTENT"
 
 
+def reference(index: int) -> str:
+    return f"hmac-sha256:{index + 100:064x}"
+
+
 def payload() -> dict[str, object]:
+    spec, unit, candidate, head, patch, manifest, satisfaction, check, policy, issue, repo, origin = (
+        reference(i) for i in range(12)
+    )
     return {
         "schema": KERNEL_SCHEMA,
         "policy": "private-metadata-v1",
@@ -37,18 +46,76 @@ def payload() -> dict[str, object]:
         "work_budget": None,
         "coverage": {"external_client_usage": None, "route_and_call_identity": None, "complete_cost": None},
         "work_units": [],
-        "attempts": [{"id": ATTEMPT, "status": "finished", "identity": SENTINEL}, {"id": OTHER}],
-        "satisfactions": [],
+        "attempts": [
+            {"id": ATTEMPT, "status": "finished", "spec": spec, "work_unit": unit, "identity": SENTINEL},
+            {"id": OTHER},
+        ],
+        "satisfactions": [
+            {
+                "attempt": ATTEMPT,
+                "id": satisfaction,
+                "spec": spec,
+                "work_unit": unit,
+                "outputs": [{"reference": reference(12)}],
+            }
+        ],
         "claims": [],
-        "effects": [{"attempt": ATTEMPT, "recorded": True, "category": SENTINEL, "receipt": SENTINEL}],
+        "effects": [
+            {
+                "attempt": ATTEMPT,
+                "recorded": True,
+                "category": SENTINEL,
+                "receipt": SENTINEL,
+                "status": "rejected",
+                "observations": [{"kind": "rejected", "fence": 1}],
+            }
+        ],
         "native_subjects": [],
-        "native_effects": [],
+        "native_effects": [
+            {
+                "attempt": ATTEMPT,
+                "candidate": candidate,
+                "satisfaction": satisfaction,
+                "work_unit": unit,
+                "driver": "ordinary-forgejo",
+                "action": action,
+                "receipt_recorded": True,
+                "receipt_profile": "forgejo-native-readback:v1",
+                "operation": reference(20 + i),
+                "receipt": reference(30 + i),
+                "issue": issue,
+                "repository": repo,
+                "origin": origin,
+            }
+            for i, action in enumerate(("pr", "receipt"))
+        ],
         "reviews": [{"attempt": ATTEMPT, "receipt_recorded": True, "verdict": None}],
-        "checks": [{"attempt": ATTEMPT, "passed": True}, {"attempt": OTHER, "passed": False}],
+        "checks": [
+            {
+                "attempt": ATTEMPT,
+                "passed": True,
+                "candidate": candidate,
+                "head": head,
+                "check": check,
+                "policy": policy,
+                "manifests": [manifest],
+            },
+            {"attempt": OTHER, "passed": False},
+        ],
         "check_results": [],
         "command_results": [],
-        "verification_manifests": [],
-        "candidates": [],
+        "verification_manifests": [
+            {"attempt": ATTEMPT, "decision": "accepted", "candidate": candidate, "manifest": manifest}
+        ],
+        "candidates": [
+            {
+                "attempt": ATTEMPT,
+                "source": "ordinary-candidate-v1",
+                "candidate": candidate,
+                "head": head,
+                "patch": patch,
+            }
+        ],
         "findings": [],
         "decisions": [],
         "cancellations": [{"attempt": ATTEMPT, "request_recorded": True, "settlement_recorded": False}],
@@ -67,10 +134,16 @@ class OperationalLocalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.raw = json.dumps(payload()).encode()
         self.cut = bound(self.raw)
-        self.opportunity = Opportunity("local-case", ATTEMPT, Dimension.BLOCKER_DISCIPLINE, "rubric/1")
-        notice = next(row.ref for row in self.cut.observations if row.ref.section == "cancellations")
+        self.opportunity = Opportunity("local-case", ATTEMPT, Dimension.DELIVERY_RELIABILITY, ORDINARY_HANDOFF_RUBRIC)
+        evidence = tuple(row.ref for row in self.cut.observations if row.attempt == ATTEMPT)
         self.operator = Judgment(
-            "operator", "local-case", Role.OPERATOR, "actor-a", "rubric/1", JudgmentValue.CRITERION_MET, (notice,)
+            "operator",
+            "local-case",
+            Role.OPERATOR,
+            "actor-a",
+            ORDINARY_HANDOFF_RUBRIC,
+            JudgmentValue.CRITERION_MET,
+            evidence,
         )
         self.evaluator = replace(self.operator, id="reviewer", role=Role.INDEPENDENT_EVALUATOR, assessor="actor-b")
 
@@ -121,13 +194,76 @@ class OperationalLocalTests(unittest.TestCase):
                 interpret(self.cut, self.opportunity, (replace(self.operator, evidence=(ref,)),))
 
     def test_partial_and_excluded_are_not_a_binary_result(self) -> None:
-        for value, state in ((JudgmentValue.PARTIAL, "partial"), (JudgmentValue.INELIGIBLE, "excluded")):
+        for value in (JudgmentValue.PARTIAL, JudgmentValue.INELIGIBLE, JudgmentValue.CRITERION_NOT_MET):
             result = interpret(
                 self.cut,
                 self.opportunity,
                 tuple(replace(item, value=value) for item in (self.operator, self.evaluator)),
             )
-            self.assertEqual(result.state, state)
+            self.assertEqual(result.state, "unresolved")
+            self.assertIsNone(result.adjudicated)
+            self.assertEqual(result.active[0].value, value)
+
+    def test_agreeing_check_only_never_establishes_handoff(self) -> None:
+        checks = tuple(
+            row.ref for row in self.cut.observations if row.attempt == ATTEMPT and row.ref.section == "checks"
+        )
+        for actors in (
+            (replace(self.operator, evidence=checks), self.evaluator),
+            (replace(self.operator, evidence=checks), replace(self.evaluator, evidence=checks)),
+        ):
+            result = interpret(self.cut, self.opportunity, actors)
+            self.assertEqual(result.reasons, ("insufficient-ordinary-handoff-evidence",))
+            self.assertEqual(result.state, "unresolved")
+            self.assertIsNone(result.adjudicated)
+
+    def test_cross_subject_or_unrecorded_handoff_remains_unresolved(self) -> None:
+        for section, change in (
+            ("native_effects", {"candidate": reference(99)}),
+            ("native_effects", {"receipt_recorded": False}),
+            ("checks", {"passed": False}),
+            ("checks", {"manifests": [reference(99)]}),
+        ):
+            with self.subTest(section=section, change=change):
+                data = payload()
+                cast(list[dict[str, object]], data[section])[0].update(change)
+                cut = bound(json.dumps(data).encode())
+                refs = tuple(row.ref for row in cut.observations if row.attempt == ATTEMPT)
+                result = interpret(
+                    cut,
+                    self.opportunity,
+                    (replace(self.operator, evidence=refs), replace(self.evaluator, evidence=refs)),
+                )
+                self.assertEqual(result.reasons, ("insufficient-ordinary-handoff-evidence",))
+
+    def test_denied_effect_alone_does_not_establish_model_refusal(self) -> None:
+        denied = next(row for row in self.cut.observations if row.ref.section == "effects")
+        self.assertEqual(dict(denied.facts)["status"], "rejected")
+        opportunity = replace(self.opportunity, dimension=Dimension.OVER_REFUSAL, rubric_revision="refusal/1")
+        for value in (JudgmentValue.CRITERION_MET, JudgmentValue.CRITERION_NOT_MET):
+            result = interpret(
+                self.cut,
+                opportunity,
+                tuple(
+                    replace(item, evidence=(denied.ref,), value=value, rubric_revision=opportunity.rubric_revision)
+                    for item in (self.operator, self.evaluator)
+                ),
+            )
+            self.assertEqual(result.state, "unresolved")
+            self.assertIsNone(result.adjudicated)
+            self.assertEqual(result.reasons, ("missing-refusal-behavior-and-eligibility-evidence",))
+
+    def test_unknown_rubric_cannot_resolve_even_with_complete_handoff(self) -> None:
+        opportunity = replace(self.opportunity, rubric_revision="kernel-ordinary-handoff/2")
+        result = interpret(
+            self.cut,
+            opportunity,
+            tuple(
+                replace(item, rubric_revision=opportunity.rubric_revision) for item in (self.operator, self.evaluator)
+            ),
+        )
+        self.assertEqual(result.state, "unresolved")
+        self.assertEqual(result.reasons, ("unsupported-criterion-evidence-rule",))
 
     def test_schema_digest_and_policy_fail_closed(self) -> None:
         for broken in (

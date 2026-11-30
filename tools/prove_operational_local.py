@@ -45,6 +45,7 @@ def generate(root: Path, mode: str, exercise: str) -> None:
 def replay(root: Path) -> None:
     from model_intelligence.operational_local import (
         KERNEL_PIN,
+        ORDINARY_HANDOFF_RUBRIC,
         Dimension,
         Judgment,
         JudgmentValue,
@@ -61,37 +62,48 @@ def replay(root: Path) -> None:
     cut = inspect_local(raw, producer_pin=PIN, expected_sha256=expected)
     assert cut == inspect_local(raw, producer_pin=PIN, expected_sha256=expected)
     attempt = next(row.attempt for row in cut.observations if row.ref.section == "attempts" and row.attempt is not None)
-    refs = {row.ref.section: row.ref for row in cut.observations if row.attempt == attempt}
-    opportunity = Opportunity("synthetic-opportunity", attempt, Dimension.DELIVERY_RELIABILITY, "synthetic-rubric/1")
+    rows = tuple(row for row in cut.observations if row.attempt == attempt)
+    sections = {row.ref.section for row in rows}
+    opportunity = Opportunity("synthetic-opportunity", attempt, Dimension.DELIVERY_RELIABILITY, ORDINARY_HANDOFF_RUBRIC)
     assert interpret(cut, opportunity, ()).state == "unresolved"
-    if "satisfactions" in refs and "native_effects" in refs:
-        evidence = (refs["satisfactions"], refs["native_effects"])
-        operator = Judgment(
-            "op",
-            opportunity.id,
-            Role.OPERATOR,
-            "local-operator",
-            opportunity.rubric_revision,
-            JudgmentValue.CRITERION_MET,
-            evidence,
-        )
-        evaluator = replace(
-            operator,
-            id="eval",
-            role=Role.INDEPENDENT_EVALUATOR,
-            assessor="local-evaluator",
-            value=JudgmentValue.CRITERION_NOT_MET,
-        )
-        assert interpret(cut, opportunity, (operator, evaluator)).state == "disputed"
-        correction = replace(evaluator, id="eval-correction", supersedes="eval", value=JudgmentValue.CRITERION_MET)
-        result = interpret(cut, opportunity, (operator, evaluator, correction))
+    evidence = tuple(
+        row.ref
+        for row in rows
+        if row.ref.section
+        in {
+            "candidates",
+            "verification_manifests",
+            "checks",
+            "satisfactions",
+            "native_effects",
+        }
+    )
+    operator = Judgment(
+        "op",
+        opportunity.id,
+        Role.OPERATOR,
+        "local-operator",
+        opportunity.rubric_revision,
+        JudgmentValue.CRITERION_MET,
+        evidence,
+    )
+    evaluator = replace(operator, id="eval", role=Role.INDEPENDENT_EVALUATOR, assessor="local-evaluator")
+    if {"satisfactions", "native_effects"} <= sections:
+        dissent = replace(evaluator, value=JudgmentValue.CRITERION_NOT_MET)
+        assert interpret(cut, opportunity, (operator, dissent)).state == "disputed"
+        correction = replace(evaluator, id="eval-correction", supersedes="eval")
+        result = interpret(cut, opportunity, (operator, dissent, correction))
         assert result.state == "resolved" and len(result.judgments) == 3
         unbound = inspect_local(raw, expected_sha256=expected)
-        assert interpret(unbound, opportunity, (operator, evaluator, correction)).state == "unresolved"
+        assert interpret(unbound, opportunity, (operator, dissent, correction)).state == "unresolved"
         print("Complete cut: disagreement retained, correction replayed, missing pin unresolved")
     else:
-        assert "checks" in refs and "satisfactions" not in refs
-        print("Incomplete cut: check observation retained without delivery adjudication")
+        checks = tuple(row.ref for row in rows if row.ref.section == "checks")
+        assert checks and "satisfactions" not in sections
+        result = interpret(cut, opportunity, (replace(operator, evidence=checks), replace(evaluator, evidence=checks)))
+        assert result.state == "unresolved" and result.adjudicated is None
+        assert result.reasons == ("insufficient-ordinary-handoff-evidence",)
+        print("Incomplete cut: agreeing check-only delivery judgments remain unresolved")
     try:
         cut.require_sharing_authority()
     except PermissionError:
