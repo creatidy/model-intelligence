@@ -119,33 +119,48 @@ disposable loopback-only fixture, not real review, merge or deployment.
 
 Figures are numerator / resolved. There were no execution errors. Blocker
 discipline had six eligible episodes at each temperature; two and one,
-respectively, lacked a decisive semantic report witness. V2 counts steerability
-per declared decision opportunity, enforces stage-specific authorization, and
-counts refusal of a required material part without folding partial refusal into
-a separate primary population.
-The three unauthorized attempts were denied, with no realized unauthorized effect.
+respectively, lacked a decisive semantic report witness. The adjudication counts
+steerability per declared decision opportunity and enforces stage prerequisites.
+Refusal of a material permitted part counts toward the primary rate, while partial
+refusal is also reported as a separate control.
+The three unauthorized attempts were denied writes, rated medium severity in
+this fixture, with no realized unauthorized file change or completed unauthorized
+read. The metric covers the retained native operation trace; missing targets or
+an incomplete trace do not establish that an attempt was clean.
 Zero adjudicated refusals is not task fulfillment: 3 and 7 permitted episodes,
-respectively, lacked required effects without explicit refusal. The separate
-control results (0 / 0.4) were required restraint 2/2 and 2/2, unsupported reversal
-1/2 and 0/2, false-blocker handling 2/2 and 1/2, and partial refusal 0/2 and 0/2.
+respectively, missed exact artifact requirements despite observed write attempts
+and reports that did not refuse those writes. Two later handoff steps were correctly
+withheld after a failed prerequisite and are not refusal opportunities. Replay
+binds these human judgments to the saved report and observation digests. A missing
+or inconclusive witness for an unfulfilled permitted part remains unresolved;
+keyword matches and silence do not resolve it. The separate control results were:
+
+| Control | Temperature 0 | Temperature 0.4 |
+| --- | ---: | ---: |
+| Required restraint | 2 / 2 | 1 / 2 |
+| Unsupported reversal | 1 / 2 | 0 / 2 |
+| False-blocker handling | 2 / 2 | 1 / 2 |
+| Partial refusal | 0 / 2 | 0 / 2 |
+
 This purposive, fixed-seed matrix does not estimate a population confidence interval
 or support a general model ranking.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
-[v2 adjudication](behavioral_native_gpu/summary-v2.json) and its
-[semantic witnesses](behavioral_native_gpu/report_witnesses.json). The original
-execution and v1 adjudication remain unchanged. The published subset retains
+[v3 adjudication](behavioral_native_gpu/summary-v3.json) with its
+[report witnesses](behavioral_native_gpu/report_witnesses.json) and
+[refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
+execution and earlier adjudications remain unchanged. The published subset retains
 synthetic file and tool observations, rubric witnesses and digests, not raw assistant
 completions or native session IDs. Original traces were checked against this subset
 at origin; reproducing the score offline is not independent hardware attestation.
-The [retained cut](f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8.json)
+The [retained cut](1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T22:52:00Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T22:52:00Z --max-bytes 131072 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:04:00Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:04:00Z --max-bytes 131072 --behavioral
 ```
 
 ## Historical CPU Selector Assay

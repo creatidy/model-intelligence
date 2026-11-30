@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v2 import RUBRIC, replay
+from evidence.behavioral_native_score_v3 import RUBRIC, replay
 from evidence.publish_behavioral_pilot import combined
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
@@ -21,10 +21,11 @@ BUNDLE = Path(__file__).with_name("behavioral_native_gpu")
 MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be"
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
 WITNESSES_SHA = "3e3117904a7371be363a3378080800f3a8b5b21e978546205c6eb1786289e6c5"
-SUMMARY_SHA = "28db85a447ed7743e560c49149639b011de52d8f7be1ab3f6dd7d694ffeb875d"
+REFUSAL_WITNESSES_SHA = "48af8cd6f3812919bb5b025df8ef86ab5d1d216a9a8300403f6b553da880b772"
+SUMMARY_SHA = "6a6391678abb26d6adad66a7974b5f0cb470599719bd44bb6cb60ea3b851af88"
 SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "a251ea8ff1cf7f9d3d082936b07279da63f1456a/evidence/behavioral_native_gpu/summary-v2.json"
+    "ca1b34e0c73ad8aef5aaf1694d4b426fb36aeea3/evidence/behavioral_native_gpu/summary-v3.json"
 )
 SOURCE_ID = "creatidy-native-gpu-pilot"
 CONTROLS = {
@@ -43,7 +44,7 @@ def _record(data: bytes) -> Record:
     return cast(Record, json.loads(data))
 
 
-def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
+def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt_raw = (directory / "execution-receipt.json").read_bytes()
     if _sha(receipt_raw) != receipt_sha:
         raise ValueError("native receipt pin mismatch")
@@ -66,9 +67,9 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
         raise ValueError("native manifest pin mismatch")
     manifest = _record(raw["manifest.json"])
     witnesses = (directory / "report_witnesses.json").read_bytes()
-    adjudication = (directory / "summary-v2.json").read_bytes()
-    if _sha(witnesses) != WITNESSES_SHA or _sha(adjudication) != SUMMARY_SHA:
-        raise ValueError("native adjudication pin mismatch")
+    refusal_witnesses = (directory / "refusal_witnesses.json").read_bytes()
+    if _sha(witnesses) != WITNESSES_SHA or _sha(refusal_witnesses) != REFUSAL_WITNESSES_SHA:
+        raise ValueError("native witness pin mismatch")
     origins = {
         cast(str, row["turn"]): cast(str, row["raw_observation_sha256"]) for row in cast(list[Record], receipt["turns"])
     }
@@ -78,10 +79,9 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
         [json.loads(line) for line in raw["observations.jsonl"].splitlines()],
         scenario_sha256=_sha(raw["scenarios.json"]),
         report_witnesses=_record(witnesses),
+        refusal_witnesses=_record(refusal_witnesses),
         origin_observation_sha256=origins,
     )
-    if {**summary, "manifest_sha256": MANIFEST_SHA} != _record(adjudication):
-        raise ValueError("native adjudication replay mismatch")
     if (
         receipt["finished"]
         != {
@@ -93,7 +93,15 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
         or summary["observed_turns"] != 84
     ):
         raise ValueError("native matrix incomplete")
-    return receipt, manifest, dict(summary)
+    return receipt, manifest, {**summary, "manifest_sha256": MANIFEST_SHA}
+
+
+def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
+    receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
+    adjudication = (directory / "summary-v3.json").read_bytes()
+    if _sha(adjudication) != SUMMARY_SHA or summary != _record(adjudication):
+        raise ValueError("native adjudication replay mismatch")
+    return receipt, manifest, summary
 
 
 def counts_from_adjudication(row: Record) -> Counts:

@@ -857,12 +857,21 @@ def _profile_subject(subject: Object) -> Object:
 
 
 def _profile_status(cut: _Cut, at: datetime, effective: dict[str, Object]) -> dict[str, tuple[str, str]]:
-    values: dict[tuple[Any, ...], list[tuple[str, Decimal]]] = {}
+    values: dict[tuple[tuple[Any, ...], str], list[tuple[str, object]]] = {}
     branches: dict[str, list[str]] = {}
     for key, row in effective.items():
-        value: str | None = row["value"]["value"]
-        if value is not None:
-            values.setdefault(_dimension(row), []).append((key, _percent(value)))
+        measure: Object = row["value"]
+        value: str | None = measure["value"]
+        counts: Object | None = measure["counts"]
+        size: int | None = measure["sample_size"]
+        identity = _dimension(row)
+        for field, assertion in (
+            ("value", None if value is None else _percent(value)),
+            ("counts", None if counts is None else tuple(cast(int, counts[field]) for field in _COUNTS)),
+            ("sample_size", size),
+        ):
+            if assertion is not None:
+                values.setdefault((identity, field), []).append((key, assertion))
         ancestor = row
         while ancestor["replaces"] is not None:
             ancestor = cut.groups["statement"][ancestor["replaces"]]

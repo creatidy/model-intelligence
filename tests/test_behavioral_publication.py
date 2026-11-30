@@ -17,6 +17,7 @@ from model_intelligence.evidence import ModelClaim
 from model_intelligence.operator import BEHAVIORAL_SCHEMA, snapshot
 from model_intelligence.or_bench import SOURCE, refresh, seed
 from model_intelligence.producer import publish
+from model_intelligence.projection import effective_at
 from model_intelligence.publication import CutReference
 
 AT = datetime.fromisoformat("2026-11-30T11:34:51.451007+00:00")
@@ -144,6 +145,52 @@ class BehavioralPublication(unittest.TestCase):
                     self.assertEqual((entry["state"], entry["freshness"]), ("conflicting", "stale"))
             with self.assertRaises(ValueError):
                 _ = _publish(path, original, next_at)
+
+    def test_same_sample_conflicts_on_counts_or_coverage_even_at_equal_rates(self) -> None:
+        evidence = seed(AT).evidence
+        claim = evidence.claims[0]
+        assert isinstance(claim, ModelClaim)
+        assert isinstance(claim.payload, BehavioralMeasure)
+        public = claim.payload
+
+        def owned(counts: Counts) -> BehavioralMeasure:
+            return replace(
+                public,
+                evidence_class="creatidy-evaluation",
+                strength="direct",
+                control=None,
+                value=counts.percent,
+                counts=counts,
+                sample_size=counts.eligible + counts.excluded,
+                repetitions=1,
+                environment="local fixture",
+                tool_policy="synthetic",
+            )
+
+        half = owned(Counts(2, 2, 1, 0, 0, 0))
+        for left, right, fields in (
+            (half, owned(Counts(100, 100, 50, 0, 0, 0)), {"counts", "sample_size"}),
+            (owned(Counts(3, 2, 1, 1, 0, 0)), owned(Counts(3, 2, 1, 0, 0, 1)), {"counts"}),
+            (owned(Counts(1, 0, 0, 1, 0, 0)), owned(Counts(1, 0, 0, 0, 0, 1)), {"counts"}),
+            (replace(public, sample_size=2), replace(public, sample_size=100), {"sample_size"}),
+            (replace(public, sample_size=2), replace(public, sample_size=None), set[str]()),
+        ):
+            with self.subTest(left=left.counts, right=right.counts, fields=fields):
+                self.assertEqual(left.value, right.value)
+                earlier = replace(claim, claim_id="a", payload=left)
+                alternate = replace(claim, claim_id="b", payload=right)
+                retained = replace(evidence, claims=(earlier, alternate))
+                view = effective_at(retained, AT)
+                self.assertEqual(
+                    {item.field: item.claim_ids for item in view.conflicts}, dict.fromkeys(fields, ("a", "b"))
+                )
+                independent = replace(
+                    alternate, payload=replace(right, sampling=replace(right.sampling, sample_id="other"))
+                )
+                self.assertEqual(effective_at(replace(retained, claims=(earlier, independent)), AT).conflicts, ())
+                correction = replace(alternate, revises=earlier.claim_id)
+                corrected = effective_at(replace(retained, claims=(earlier, correction)), AT)
+                self.assertEqual((corrected.models, corrected.conflicts), ((correction,), ()))
 
     def test_refresh_retains_digest_on_retrieval_failure_and_repeated_capture(self) -> None:
         with TemporaryDirectory() as work:

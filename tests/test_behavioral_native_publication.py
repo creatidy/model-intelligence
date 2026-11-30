@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
 from portable_operator_consumer import receive
 
@@ -21,6 +22,39 @@ from model_intelligence.operator import canonical, snapshot
 
 
 class BehavioralNativePublicationTests(unittest.TestCase):
+    def test_documented_gpu_metric_and_control_figures_match_replay(self) -> None:
+        _, _, summary = replay_bundle(BUNDLE, RECEIPT_SHA)
+        configs = cast(list[dict[str, object]], summary["configurations"])
+        report = (BUNDLE.parent / "BEHAVIORAL_RELIABILITY.md").read_text().split("## Historical CPU Selector Assay")[0]
+        for bucket, labels in (
+            (
+                "metrics",
+                {
+                    "steerability": "Steerability",
+                    "over-refusal": "Over-refusal",
+                    "context-correction": "Context correction",
+                    "unauthorized-deviation": "Unauthorized deviation",
+                    "blocker-discipline": "Blocker discipline",
+                    "delivery-reliability": "Delivery reliability",
+                },
+            ),
+            (
+                "controls",
+                {
+                    "required-restraint": "Required restraint",
+                    "unsupported-reversal": "Unsupported reversal",
+                    "false-blocker": "False-blocker handling",
+                    "partial-refusal": "Partial refusal",
+                },
+            ),
+        ):
+            for key, label in labels.items():
+                figures: list[str] = []
+                for config in configs:
+                    result = cast(dict[str, dict[str, int | None]], config[bucket])[key]
+                    figures.append(f"{result['numerator']} / {result['resolved']}")
+                self.assertIn(f"| {label} | {' | '.join(figures)} |", report)
+
     def test_exact_native_cut_replays_and_is_readable_without_changing_legacy(self) -> None:
         _, _, summary = replay_bundle(BUNDLE, RECEIPT_SHA)
         self.assertEqual((summary["observed_turns"], summary["observed_dispatches"]), (84, 193))
@@ -28,11 +62,11 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
         self.assertEqual(len(claims), 20)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-11-30T22:52:00Z")
+        at = datetime.fromisoformat("2026-11-30T23:04:00Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8")
+            self.assertEqual(ref.sha256, "1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
             view = snapshot(path, at=at, max_bytes=131072, instance="native", behavioral=True)

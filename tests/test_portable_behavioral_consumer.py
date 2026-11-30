@@ -423,6 +423,40 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 self.assertEqual(result.disposition, "rejected")
                 self.assertIs(result.state, state)
 
+    def test_equal_rates_cannot_hide_counts_or_sample_coverage_conflicts(self) -> None:
+        for index, dimension, changed, baseline_state in (
+            (2, "steerability", dict(sample_size=2, counts=dict(eligible=2, resolved=2)), "reported"),
+            (3, "delivery-reliability", dict(counts=dict(unresolved=0, execution_errors=1)), "unknown"),
+            (0, "over-refusal", dict(sample_size=100), "reported"),
+        ):
+            with self.subTest(dimension=dimension):
+                root, frame, payload, _ = fixture()
+                statement: Object = deepcopy(payload["statements"][index])
+                measure: Object = statement["value"]
+                if index == 0:
+                    embedded(payload)["sample_size"] = first(root)["measure"]["sample_size"] = 2
+                if "sample_size" in changed:
+                    measure["sample_size"] = changed["sample_size"]
+                if "counts" in changed:
+                    measure["counts"].update(changed["counts"])
+                statement["id"] = "e"
+                payload["statements"].append(statement)
+                ref = "statement:e"
+                frame["members"].append(ref)
+                root["facts"]["latest"].append(ref)
+                root["facts"]["projection"]["models"].append(ref)
+                row = first(root, dimension)
+                row["state"] = "conflicting"
+                alternate = dict(row, statement=ref, measure={k: v for k, v in measure.items() if k != "kind"})
+                profile(root)["dimensions"][dimension]["evidence"].append(alternate)
+                bind(root, frame, payload)
+                good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+                self.assertEqual(good.disposition, "accepted", good.diagnostics)
+                alternate["state"] = baseline_state
+                forged = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True)
+                self.assertEqual(forged.diagnostics, ("behavioral-status-binding",))
+                self.assertIs(forged.state, good.state)
+
     def test_identical_labels_do_not_join_distinct_sampling_identities(self) -> None:
         for field in ("source_id", "population_id", "population_version", "sample_id"):
             with self.subTest(field=field):

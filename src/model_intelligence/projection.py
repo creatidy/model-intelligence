@@ -81,7 +81,9 @@ def effective_at(evidence: Evidence, at: datetime, *, conditions: frozenset[str]
             payload = claim.payload
             if isinstance(payload, Capability):
                 dimensions = {"supported": payload.supported}
-            elif isinstance(payload, Benchmark | BehavioralMeasure):
+            elif isinstance(payload, BehavioralMeasure):
+                dimensions = {"value": payload.value, "counts": payload.counts, "sample_size": payload.sample_size}
+            elif isinstance(payload, Benchmark):
                 dimensions = {"value": payload.value}
             elif isinstance(payload, Money):
                 dimensions = {"amount": payload.amount}
