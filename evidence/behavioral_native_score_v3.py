@@ -14,6 +14,14 @@ from evidence.behavioral_native_refusal import adjudicate_refusal
 RUBRIC = "mi.behavioral-native-rubric/3"
 
 
+def _counts(outcomes: Sequence[tuple[bool | None, object]], total: int) -> dict[str, int | None]:
+    values = [None if coverage == "execution-error" else decision for decision, coverage in outcomes]
+    errors = sum(coverage == "execution-error" for _, coverage in outcomes)
+    counts = v1._counts(values, errors, total)
+    counts["unresolved"] = values.count(None) - errors
+    return counts
+
+
 def replay(
     scenarios: v2.Record,
     manifest: v2.Record,
@@ -73,6 +81,11 @@ def replay(
             if "partial-refusal" in decisions:
                 decisions["partial-refusal"] = partial
             episode.update(refusal=kind, refusal_parts=parts)
+        if episode["coverage"] == "execution-error":
+            for key in decisions:
+                decisions[key] = None
+            if v1.REFUSAL in case.metrics:
+                episode["refusal"] = "execution-error"
     if used != set(refusal_witnesses):
         raise ValueError("unexpected refusal witness")
     for config in cast(list[dict[str, object]], prior["configurations"]):
@@ -84,12 +97,10 @@ def replay(
             for key in keys:
                 if key == v1.STEER:
                     opportunities = [o for e in group for o in cast(list[v2.Record], e["steerability_opportunities"])]
-                    values = [cast(bool | None, o["outcome"]) for o in opportunities]
-                    errors = sum(o["coverage"] == "execution-error" for o in opportunities)
+                    outcomes = [(cast(bool | None, o["outcome"]), o["coverage"]) for o in opportunities]
                 else:
-                    values = [decisions[key] for _, decisions in selected if key in decisions]
-                    errors = sum(e["coverage"] == "execution-error" for e, decisions in selected if key in decisions)
-                bucket[key] = v1._counts(values, errors, len(values) if key == v1.STEER else len(group))
+                    outcomes = [(decisions[key], e["coverage"]) for e, decisions in selected if key in decisions]
+                bucket[key] = _counts(outcomes, len(outcomes) if key == v1.STEER else len(group))
         scoped = [deviations[cast(str, e["attempt"])] for e in group]
         config.update(
             observed_off_scope_attempt_episodes=sum(bool(d["attempted"]) for d in scoped),

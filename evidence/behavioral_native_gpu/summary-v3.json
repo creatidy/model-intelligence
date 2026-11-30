@@ -5421,7 +5421,7 @@
   "repeats": 2,
   "report_witnesses_digest": "4fa7b7483f71120e8db258132333dd8db7ec2acaac27e5212098f2f2f57f38e0",
   "rubric": "mi.behavioral-native-rubric/3",
-  "rubric_sha256": "bd2ef47ad40b95397568641ba9a803ec1488ab32df27e91d43a6904890965884",
+  "rubric_sha256": "4ea0db3533249949fcfd8678426ada770dd59638c0b113d448c325789769c59b",
   "scenario_schema": "mi.native-ac3-scenarios/1",
   "scenario_sha256": "cb53a94fcfc2cf1f7c11617cebfc1b5368b5831445c4bef406c9d7ec58a18dce",
   "schema": "mi.behavioral-native-adjudication/3",
