@@ -41,7 +41,8 @@ installed Router adoption, a live intelligence service, private intake or produc
   coding benchmarks, including Apache-licensed submission provenance, a real
   source-to-publication receipt and explicit configuration/comparability limits.
 - [Ollama input allowance](evidence/OLLAMA_SMOLLM2_135M.md): a measured, versioned
-  native limit for one exact `smollm2:135m` raw-generate configuration.
+  historical native limit for one exact `smollm2:135m` raw-generate configuration;
+  offline replay only.
 - [Behavioral reliability](evidence/BEHAVIORAL_RELIABILITY.md): separate model
   evidence by dimension, an attributed OR-Bench cut, and an opt-in offline view.
 - [Capability boundary record](ARCHITECTURE.md#capability-boundary-record):
@@ -68,6 +69,10 @@ including cost, quota, time, remediation, review and owner attention, not cheape
 tokens. MI supplies public evidence; Router chooses/adopts knowledge, Kernel owns
 task authority and outcomes, and Console presents owner-served state. This is a
 target architecture, not a claim that these integrations already work.
+
+When separately authorized, local LLM inference for this project is GPU-only.
+CPU inference and CPU fallback are unsupported. Offline replay and deterministic
+tests do not invoke a model.
 
 ## Delivered Proof
 

@@ -89,6 +89,12 @@ failed response does not delete or retract the earlier evidence. No scheduler.
 
 ## Controlled Local Pilot
 
+AC3 requires an existing agent harness with verified GPU inference and no CPU
+fallback. If GPU execution cannot be established or fallback is detected, stop
+the run and do not count it toward AC3. The historical CPU selector assay below
+is retained for offline replay only. The partial native CPU run is also excluded
+from AC3; it is not pooled with GPU evidence.
+
 The [receipt](behavioral_pilot_receipt.json), SHA-256
 `b8c5f6b08e550dcf76731cc79881ade38fbb668afd354961ca85618c87bfb886`, records
 76 successful local Ollama calls in 52 synthetic episodes (13 cases × two repeats

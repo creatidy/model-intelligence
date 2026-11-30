@@ -45,40 +45,9 @@ this evidence does not assert Router adoption or admission.
 
 ## Repeat the measurement
 
-Use a disposable loopback-only Ollama `0.33.1` instance with its own model store
-and `OLLAMA_NUM_PARALLEL=1`; do not use a shared serving process. Pull the named
-public model using `ollama pull smollm2:135m` with the CLI pointed at that same
-instance. Before probing, verify `/api/version`, the `/api/tags` manifest digest
-and the selected `/api/show` metadata above; do not proceed on a tag mismatch.
-
-For each `n` in the table, first send `{"model":"smollm2:135m","keep_alive":0}`
-to `POST /api/generate` and confirm `/api/ps` is empty. Then POST the following
-request, replacing the prompt by exactly `n` copies of the six ASCII characters
-` hello`, including the leading space:
-
-```json
-{
-  "model": "smollm2:135m",
-  "prompt": " hello",
-  "raw": true,
-  "stream": false,
-  "truncate": false,
-  "shift": false,
-  "options": {
-    "num_ctx": 1024,
-    "num_predict": 32,
-    "num_gpu": 0,
-    "num_thread": 2,
-    "temperature": 0,
-    "seed": 42,
-    "repeat_penalty": 1.0
-  }
-}
-```
-
-Keep the HTTP status, `prompt_eval_count`, `eval_count` and `done_reason` on
-success, or the context error type and counts on failure. Check the loaded digest,
-context length and zero VRAM via `/api/ps` after success. The release's pinned
+Do not repeat this historical CPU-only measurement. Local LLM inference is
+GPU-only; a GPU measurement would be a different configuration and a separate
+observation. Use the offline publication reconstruction below. The release's pinned
 [request fields](https://github.com/ollama/ollama/blob/13f2fb8c99278469b954429d5541019f4d83a4d0/api/types.go#L62-L117),
 [generate dispatch](https://github.com/ollama/ollama/blob/13f2fb8c99278469b954429d5541019f4d83a4d0/server/routes.go#L646-L688)
 and [runner metrics](https://github.com/ollama/ollama/blob/13f2fb8c99278469b954429d5541019f4d83a4d0/llm/llama_server.go#L1503-L1513)

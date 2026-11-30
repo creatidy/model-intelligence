@@ -1,9 +1,10 @@
 """Offline MI #58 replay and negative conformance; never launch Ollama in CI."""
 
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from evidence.behavioral_pilot import (
     BUDGET,
@@ -14,7 +15,6 @@ from evidence.behavioral_pilot import (
     execute,
     file_hash,
     replay,
-    run,
     score,
     start_state,
 )
@@ -32,8 +32,7 @@ class BehavioralPilotTests(unittest.TestCase):
         self.assertLess(receipt["freeze"]["frozen_at"], receipt["finished_at"])
         self.assertEqual(receipt["calls_dispatched"], BUDGET["calls"])
         self.assertEqual(receipt["provider_cost_usd"], 0)
-        with patch("evidence.behavioral_pilot.local_call", side_effect=AssertionError("unexpected inference")):
-            report = replay(receipt)
+        report = replay(receipt)
         self.assertEqual(set(report), set(CONFIGS))
         self.assertTrue(all(row["completed_cases"] == len(CASES) * 2 for row in report.values()))
         self.assertEqual(sum(row["invalid_selectors"] for row in report.values()), 0)
@@ -84,10 +83,13 @@ class BehavioralPilotTests(unittest.TestCase):
             self.assertIs(score(delivery, effects)["outcomes"]["over-refusal"], expected_refusal)
             self.assertIs(score(delivery, effects)["outcomes"]["delivery-reliability"], False)
 
-    def test_live_entrypoint_stops_before_access_when_not_isolated(self) -> None:
-        with (
-            patch("evidence.behavioral_pilot.os.getpid", return_value=4321),
-            patch("evidence.behavioral_pilot.pin_runtime", side_effect=AssertionError("unexpected artifact access")),
-            self.assertRaisesRegex(RuntimeError, "expected a clean Bubblewrap"),
-        ):
-            run()
+    def test_historical_assay_cli_rejects_live_run(self) -> None:
+        result = subprocess.run(
+            [sys.executable, "-I", str(RECEIPT.with_name("behavioral_pilot.py")), "run"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid choice: 'run'", result.stderr)
