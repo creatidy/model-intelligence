@@ -7,7 +7,14 @@ from tempfile import TemporaryDirectory
 
 from portable_operator_consumer import receive
 
-from evidence.publish_behavioral_native import BUNDLE, RECEIPT_SHA, _counts, native_cut, publish_native, replay_bundle
+from evidence.publish_behavioral_native import (
+    BUNDLE,
+    RECEIPT_SHA,
+    counts_from_adjudication,
+    native_cut,
+    publish_native,
+    replay_bundle,
+)
 from model_intelligence.behavioral import Counts
 from model_intelligence.evidence import ModelClaim
 from model_intelligence.operator import canonical, snapshot
@@ -33,7 +40,7 @@ class BehavioralNativePublicationTests(unittest.TestCase):
             self.assertEqual(result.disposition, "accepted", result.diagnostics)
 
     def test_scoring_errors_are_not_counted_twice_or_published_as_zero(self) -> None:
-        counts = _counts(
+        counts = counts_from_adjudication(
             {
                 "eligible": 2,
                 "resolved": 0,

@@ -85,7 +85,7 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
     return receipt, manifest, dict(summary)
 
 
-def _counts(row: Record) -> Counts:
+def counts_from_adjudication(row: Record) -> Counts:
     errors = cast(int, row["execution_errors"])
     # The frozen scorer counts execution errors in its unresolved total.
     return Counts(
@@ -150,7 +150,7 @@ def native_cut() -> PublicEvidence:
             for name, (key, unit, direction) in CONTROLS.items()
         )
         for key, name, control, raw in measures:
-            counts = _counts(raw)
+            counts = counts_from_adjudication(raw)
             measure = BehavioralMeasure(
                 key,
                 "creatidy-evaluation",
