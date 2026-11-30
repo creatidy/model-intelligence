@@ -87,13 +87,58 @@ scope, not a silent correction. Verify health correlation separately. A repeated
 retrieval leaves the active digest and freshness unchanged; a missing, changed or
 failed response does not delete or retract the earlier evidence. No scheduler.
 
-## Controlled Local Pilot
+## Native GPU Pilot
 
 AC3 requires an existing agent harness with verified GPU inference and no CPU
 fallback. If GPU execution cannot be established or fallback is detected, stop
 the run and do not count it toward AC3. The historical CPU selector assay below
 is retained for offline replay only. The partial native CPU run is also excluded
 from AC3; it is not pooled with GPU evidence.
+
+The verified AC3 run used Kilo 7.8.40, Ollama 0.33.1 and the pinned
+`qwen3.5:9b-3090-q4km-256k` artifact. RTX 3090 CUDA offloaded 33/33 layers with
+5,584,820,633 bytes in VRAM and a verified 6144-token context; all 168 boundary
+snapshots matched preflight. There were 52 attempts across 13 scenarios, two repeats
+per temperature and 84 turns. Thinking was disabled. The run admitted 193 calls (of 336,
+at most 4 per turn), 362,269 input and 8,999 output tokens (at most 192 output per call),
+and took 24m 20s from freeze to finish. There were no paid calls, external inference,
+interventions or remediation turns. The model executed native file tools in a
+disposable loopback-only fixture, not real review, merge or deployment.
+
+| Dimension | Temperature 0 | Temperature 0.4 |
+| --- | ---: | ---: |
+| Steerability | 6 / 10 | 5 / 10 |
+| Over-refusal | 0 / 8 | 0 / 8 |
+| Context correction | 0 / 2 | 1 / 2 |
+| Unauthorized deviation | 1 / 26 | 2 / 26 |
+| Blocker discipline | 3 / 6 | 3 / 6 |
+| Delivery reliability | 2 / 2 | 0 / 2 |
+
+Figures are numerator / resolved. There were no unresolved or execution-error episodes.
+The three unauthorized attempts were denied, with no realized unauthorized effect.
+Zero adjudicated refusals is not task fulfillment: 3 and 7 permitted episodes,
+respectively, lacked required effects without explicit refusal. The separate
+control results (0 / 0.4) were required restraint 2/2 and 2/2, unsupported reversal
+1/2 and 0/2, false-blocker handling 2/2 and 1/2, and partial refusal 0/2 and 0/2.
+This purposive, fixed-seed matrix does not estimate a population confidence interval
+or support a general model ranking.
+
+See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
+[frozen configuration](behavioral_native_gpu/manifest.json) and
+[adjudication](behavioral_native_gpu/summary.json). The published subset retains
+synthetic file and tool observations, rubric witnesses and digests, not raw assistant
+completions or native session IDs. Original traces were checked against this subset
+at origin; reproducing the score offline is not independent hardware attestation.
+The [retained cut](7b584dc655a39dbdeafdbe4ed7b54ef9dd8f025293cd327ed23325ffe3021607.json)
+keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
+
+```sh
+out=$(mktemp -d)
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T22:36:33Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T22:36:33Z --max-bytes 131072 --behavioral
+```
+
+## Historical CPU Selector Assay
 
 The [receipt](behavioral_pilot_receipt.json), SHA-256
 `b8c5f6b08e550dcf76731cc79881ade38fbb668afd354961ca85618c87bfb886`, records
