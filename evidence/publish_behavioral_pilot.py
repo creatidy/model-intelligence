@@ -35,7 +35,7 @@ def retained_predecessor(digest: str) -> PublicEvidence:
     return decode_public_evidence(
         Path(__file__).with_name(f"{digest}.json").read_bytes(),
         CutReference(1, schema, digest),
-        max_bytes=131072,
+        max_bytes=262144,
         supported_payload_schemas=frozenset({schema}),
     )
 

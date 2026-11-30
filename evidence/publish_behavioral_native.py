@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -29,11 +30,13 @@ SUMMARY_REFERENCE = (
 )
 # The pinned commit is the first retained evidence of this corrected adjudication.
 ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
+V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
 GPU_PREDECESSORS = (
     "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8",
     "1bd22cbb4fffb26018ea487158f2ba8bd7083172c3a59827d48fddbeab1b98e9",
     "64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5",
+    "394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa",
 )
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
@@ -218,13 +221,18 @@ def native_cut() -> PublicEvidence:
     evidence = historical.evidence.extend(observations=(observation,), claims=tuple(claims))
     revisions = dict((*historical.revisions, (identity, "content-sha256:" + SUMMARY_SHA)))
     active = {claim.claim_id for claim in claims}
-    notices = list(historical.notices)
+    notices = {notice.notice_id: notice for notice in historical.notices}
     for digest in GPU_PREDECESSORS:
         prior = retained_predecessor(digest)
         evidence = evidence.extend(observations=prior.evidence.observations, claims=prior.evidence.claims)
         for key, pin in prior.revisions:
             if revisions.setdefault(key, pin) != pin:
                 raise ValueError("native predecessor pin mismatch")
+        for notice in prior.notices:
+            if notices.setdefault(notice.notice_id, notice) != notice:
+                raise ValueError("native predecessor notice mismatch")
+        if digest == GPU_PREDECESSORS[-1]:
+            continue  # This predecessor already records both withdrawals below.
         retired = [
             claim
             for claim in prior.evidence.claims
@@ -234,17 +242,53 @@ def native_cut() -> PublicEvidence:
             # A different rubric is not a comparable revision; the already-published
             # replacement itself cannot be rewritten to add a revision pointer.
             effective = ADJUDICATED_AT if digest == GPU_PREDECESSORS[0] else min(c.effective_from for c in retired)
-            notices.append(
-                SourceNotice(
-                    f"native-adjudication-withdrawal:{digest}",
-                    identity,
-                    frozenset(f"statement:{c.claim_id}" for c in retired),
-                    effective,
-                    "revocation",
-                    None,
-                )
+            notice = SourceNotice(
+                f"native-adjudication-withdrawal:{digest}",
+                identity,
+                frozenset(f"statement:{c.claim_id}" for c in retired),
+                effective,
+                "revocation",
+                None,
             )
-    cut = PublicEvidence(scope, evidence, tuple(revisions.items()), tuple(notices))
+            if notices.setdefault(notice.notice_id, notice) != notice:
+                raise ValueError("native predecessor notice mismatch")
+            if digest == GPU_PREDECESSORS[0]:
+                [previous] = {o for o in prior.evidence.observations if o.source_id == SOURCE_ID}
+                restored = replace(
+                    previous, observation_id=f"{previous.observation_id}:dated", retrieved_at=V2_ADJUDICATED_AT
+                )
+                corrected = tuple(
+                    replace(
+                        c,
+                        claim_id=f"{c.claim_id}:dated",
+                        observation_id=restored.observation_id,
+                        effective_from=V2_ADJUDICATED_AT,
+                        revises=c.claim_id,
+                    )
+                    for c in retired
+                )
+                evidence = evidence.extend(observations=(restored,), claims=corrected)
+                revisions[restored.observation_id] = revisions[previous.observation_id]
+                for replacement in (
+                    SourceNotice(
+                        "native-v2-backdating-withdrawal",
+                        restored.observation_id,
+                        notice.targets,
+                        min(c.effective_from for c in retired),
+                        "revocation",
+                        None,
+                    ),
+                    SourceNotice(
+                        "native-v2-replaced-by-v3",
+                        identity,
+                        frozenset(f"statement:{c.claim_id}" for c in corrected),
+                        ADJUDICATED_AT,
+                        "revocation",
+                        None,
+                    ),
+                ):
+                    notices[replacement.notice_id] = replacement
+    cut = PublicEvidence(scope, evidence, tuple(revisions.items()), tuple(notices.values()))
     for digest in GPU_PREDECESSORS:
         retained_predecessor(digest).check_update(cut)
     return cut
@@ -257,7 +301,7 @@ def publish_native(directory: Path, *, at: datetime) -> CutReference:
         cut,
         expected=cut.applicability,
         produced_at=at,
-        max_bytes=262144,
+        max_bytes=524288,
         payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA,
     )
 

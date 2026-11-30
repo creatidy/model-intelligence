@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
-from portable_operator_consumer import receive
+from portable_operator_consumer import Object, receive
 
 from evidence.publish_behavioral_native import (
     ADJUDICATED_AT,
@@ -14,12 +14,13 @@ from evidence.publish_behavioral_native import (
     GPU_PREDECESSORS,
     RECEIPT_SHA,
     SUMMARY_SHA,
+    V2_ADJUDICATED_AT,
     counts_from_adjudication,
     native_cut,
     publish_native,
     replay_bundle,
 )
-from model_intelligence.behavioral import BehavioralMeasure, Counts
+from model_intelligence.behavioral import Counts
 from model_intelligence.evidence import ModelClaim
 from model_intelligence.operator import canonical, snapshot
 from model_intelligence.projection import effective_at
@@ -27,8 +28,8 @@ from model_intelligence.projection import effective_at
 
 class BehavioralNativePublicationTests(unittest.TestCase):
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T23:26:11Z")
-        cap = 262144
+        at = datetime.fromisoformat("2026-11-30T23:36:12Z")
+        cap = 524288
         for digest in GPU_PREDECESSORS:
             with self.subTest(digest=digest), TemporaryDirectory() as work:
                 path = Path(work)
@@ -63,17 +64,39 @@ class BehavioralNativePublicationTests(unittest.TestCase):
                 ).models
             )
         )
-        for at, method in ((ADJUDICATED_AT - timedelta(microseconds=1), "/2"), (ADJUDICATED_AT, "/3")):
-            withdrawn = {target for notice in cut.active_notices(at) for target in notice.targets}
-            visible = [
-                c
-                for c in effective_at(cut.evidence, at).models
-                if c.subject.channel == "local-gpu" and f"statement:{c.claim_id}" not in withdrawn
-            ]
-            self.assertEqual(len(visible), 20)
-            self.assertTrue(
-                all(isinstance(c.payload, BehavioralMeasure) and c.payload.method.endswith(method) for c in visible)
-            )
+        dated = [
+            o
+            for o in cut.evidence.observations
+            if o.source_id == observation.source_id and o.retrieved_at == V2_ADJUDICATED_AT
+        ]
+        self.assertEqual(len(dated), 1)
+        self.assertEqual(dated[0].observed_at, observation.observed_at)
+        self.assertIsNone(dated[0].published_at)
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            _ = publish_native(path, at=datetime.fromisoformat("2026-11-30T23:36:12Z"))
+            for at, method in (
+                (datetime.fromisoformat("2026-11-30T22:13:39.954618979Z"), None),
+                (V2_ADJUDICATED_AT - timedelta(microseconds=1), None),
+                (V2_ADJUDICATED_AT, "/2"),
+                (ADJUDICATED_AT - timedelta(microseconds=1), "/2"),
+                (ADJUDICATED_AT, "/3"),
+            ):
+                view = cast(Object, snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True))
+                result = receive(None, canonical(view), max_bytes=2097152, behavioral=True)
+                self.assertEqual(result.disposition, "accepted", result.diagnostics)
+                visible = [
+                    r
+                    for p in view["facts"]["behavioral_profiles"]
+                    if p["subject"]["channel"] == "local-gpu"
+                    for dimension in p["dimensions"].values()
+                    for bucket in ("evidence", "controls")
+                    for r in dimension[bucket]
+                    if r["state"] != "withdrawn"
+                ]
+                self.assertEqual(len(visible), 0 if method is None else 20)
+                if method is not None:
+                    self.assertTrue(all(r["measure"]["method"].endswith(method) for r in visible))
 
     def test_documented_gpu_metric_and_control_figures_match_replay(self) -> None:
         _, _, summary = replay_bundle(BUNDLE, RECEIPT_SHA)
@@ -113,17 +136,17 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         self.assertEqual((summary["observed_turns"], summary["observed_dispatches"]), (84, 193))
         cut = native_cut()
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
-        self.assertEqual(len(claims), 60)
+        self.assertEqual(len(claims), 80)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-11-30T23:26:11Z")
+        at = datetime.fromisoformat("2026-11-30T23:36:12Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa")
+            self.assertEqual(ref.sha256, "019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
-            view = snapshot(path, at=at, max_bytes=262144, instance="native", behavioral=True)
-            result = receive(None, canonical(view), max_bytes=1048576, behavioral=True)
+            view = snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True)
+            result = receive(None, canonical(view), max_bytes=2097152, behavioral=True)
             self.assertEqual(result.disposition, "accepted", result.diagnostics)
 
     def test_scoring_errors_are_not_counted_twice_or_published_as_zero(self) -> None:

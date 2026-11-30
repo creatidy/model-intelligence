@@ -159,19 +159,21 @@ first retained Git record at `23:15:47Z`, not at run completion. Its publication
 date is not asserted. Execution errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
-The [retained cut](394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa.json)
+The [retained cut](019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
-It extends all three sampling-aware predecessor checkpoints, retaining their
+It extends all four sampling-aware predecessor checkpoints, retaining their
 original statements and observations. Source notices mark the superseded GPU
 adjudications withdrawn at their respective applicability boundaries rather than
 rewriting a published statement. The intermediate, backdated v3 claim is
-withdrawn from its original boundary; v2 remains applicable until the corrected
-v3 boundary. The notices cite the later correction that establishes those facts.
+withdrawn from its original boundary. The dated v2 revision is applicable from
+its first retained adjudication record at `22:51:20Z` until the corrected v3
+boundary, not from run completion. The notices cite the correction that
+establishes their respective boundaries.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:26:11Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:26:11Z --max-bytes 262144 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:36:12Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:36:12Z --max-bytes 524288 --behavioral
 ```
 
 ## Historical CPU Selector Assay
