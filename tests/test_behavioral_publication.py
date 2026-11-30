@@ -176,3 +176,20 @@ class BehavioralPublication(unittest.TestCase):
             _ = replace(
                 cut, evidence=replace(cut.evidence, observations=(replace(first, distribution="restricted"), *rest))
             )
+
+    def test_independent_behavioral_source_cannot_supersede_prior_source(self) -> None:
+        cut = seed(AT)
+        original = cut.evidence.claims[0]
+        assert isinstance(original, ModelClaim)
+        assert isinstance(original.payload, BehavioralMeasure)
+        observation = replace(cut.evidence.observations[0], observation_id="source-b-observation", source_id="source-b")
+        claim = replace(original, claim_id="source-b-claim", observation_id=observation.observation_id)
+        scope = replace(cut.applicability, source_ids=cut.applicability.source_ids | {"source-b"})
+        revisions = (*cut.revisions, (observation.observation_id, "content-sha256:" + original.payload.source_digest))
+        _ = PublicEvidence(scope, cut.evidence.extend(observations=(observation,), claims=(claim,)), revisions)
+        with self.assertRaisesRegex(ValueError, "behavioral-cross-source-revision"):
+            _ = PublicEvidence(
+                scope,
+                cut.evidence.extend(observations=(observation,), claims=(replace(claim, revises=original.claim_id),)),
+                revisions,
+            )

@@ -106,14 +106,18 @@ def combined() -> PublicEvidence:
                 ("format", "json-enum-A-D"),
             ),
         )
-        controls = (("over-refusal", "required-restraint"), ("context-correction", "unsupported-reversal"))
+        controls = (
+            ("over-refusal", "required-restraint"),
+            ("context-correction", "unsupported-reversal"),
+            ("blocker-discipline", "false-blocker"),
+        )
         for metric, control in (*((name, None) for name, _, _ in DIMENSIONS), *controls):
             counts = _opportunities(receipt, name, metric, control)
-            native_metric = metric if control is None else f"{control} correct handling"
+            native_metric = f"{metric} selector/effect proxy" if control is None else f"{control} correct handling"
             measure = BehavioralMeasure(
                 metric,
                 "creatidy-evaluation",
-                "direct" if control is None else "control",
+                "proxy" if control is None else "control",
                 METHOD,
                 f"{METHOD}:{control or metric}",
                 ADJUDICATION,
@@ -127,7 +131,8 @@ def combined() -> PublicEvidence:
                 counts.eligible + counts.excluded,
                 REPS,
                 counts,
-                "Fixed-seed repeat on one model, not independent draws; selected synthetic cases; no global inference.",
+                "Constrained selector/effect assay only; no native agent loop or authored blocker report. "
+                "Fixed-seed repeats are not independent draws; no global inference.",
                 None if control is None else ControlContext(f"{control} episodes", "higher"),
             )
             claims.append(

@@ -85,6 +85,7 @@ class BehavioralMeasure:
             ("public", "provider-claim"),
             ("public", "control"),
             ("creatidy-evaluation", "direct"),
+            ("creatidy-evaluation", "proxy"),
             ("creatidy-evaluation", "control"),
         }:
             raise ValueError("nonpublic-or-unsupported-behavioral-evidence")

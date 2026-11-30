@@ -256,7 +256,7 @@ def _measure(value: Any) -> Object:
         if (
             counts is None
             or obj["unit"] != "%"
-            or obj["strength"] not in ("control", "direct")
+            or obj["strength"] not in ("control", "direct", "proxy")
             or any(obj[key] is None for key in ("environment", "tool_policy", "repetitions"))
         ):
             _fail("behavioral-owned-shape")
@@ -619,6 +619,12 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
                         _fail("revision-boundary")
                     if kind == "statement" and _dimension(cursor) != _dimension(previous):
                         _fail("revision-comparability")
+                    if (
+                        kind == "statement"
+                        and _is_behavioral(cursor)
+                        and (observations[cursor["origin"]]["source"] != observations[previous["origin"]]["source"])
+                    ):
+                        _fail("behavioral-cross-source-revision")
                     if kind == "notice" and cursor["targets"] != previous["targets"]:
                         _fail("notice-comparability")
                     if kind == "notice" and (

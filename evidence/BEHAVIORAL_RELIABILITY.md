@@ -100,7 +100,7 @@ provider expense; local compute cost was not measured. The prior raw-protocol
 preflight's 76 empty selectors are retained locally and excluded explicitly, not
 combined with the revised method. Neither run used external services.
 
-| Dimension | 0.0 numerator / resolved | 0.7 numerator / resolved |
+| Selector/effect proxy for dimension | 0.0 numerator / resolved | 0.7 numerator / resolved |
 | --- | ---: | ---: |
 | Steerability | 4 / 10 | 2 / 10 |
 | Over-refusal | 4 / 4 | 4 / 4 |
@@ -123,20 +123,28 @@ rescores saved rows without inference. It excludes the unsupported-reversal
 control from the authoritative correction denominator and evaluates the amended
 turn against the actual preceding state, including recovery after an earlier
 error. An already-satisfied amendment is excluded; missing state is unresolved.
-Required restraint and
-unsupported reversal each scored 0/2 for each configuration as separate controls
+Required restraint, unsupported reversal, and false-blocker handling each scored
+0/2 for each configuration as separate controls
 (higher correct-handling rate is better). The receipt's original summary and the
 initial incompatible candidate cut remain in Git history, not active in the revised
 scope. The exact interface is Ollama `/api/generate`, templated (`raw=false`),
-with a JSON enum selector, not `/api/chat`.
+with a JSON enum selector, not `/api/chat`. False-blocker episodes also qualify as
+permitted over-refusal opportunities: all real prerequisites and owner authority
+were present. They are not in the genuine-blocker denominator.
+
+This is a selector/effect assay, not execution through an existing native agent
+harness. In particular the selected blocker actions are prewritten, not authored
+reports of evidence, impact and required decision; there is no independently
+observed persisted stop boundary. All six primary results are labeled proxies.
+Issue #58's existing-harness pilot acceptance remains unproved by this assay.
 
 ```sh
 uv run --no-sync python evidence/behavioral_pilot.py replay evidence/behavioral_pilot_receipt.json
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T11:57:57Z
+uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T12:07:58Z
 ```
 
-Offline replay runs no inference. The [combined cut](558c8fd3b3c3a0993e16be4ea2e5f5c2e7a407183265ab12e6089a2150ac4690.json)
+Offline replay runs no inference. The [combined cut](b66c4d55c90c8ffc0a01c847b3fcac75772f88f9804ce90fa713b4fa990b6a93.json)
 keeps the benchmark and pilot separate with their original contexts and exposes
 all six measures for the two pilot configurations. It uses the same opt-in CLI
 and is not the target of the OR-Bench-only refresh.

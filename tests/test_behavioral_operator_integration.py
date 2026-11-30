@@ -40,11 +40,11 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
         self.assertEqual(amendment_outcome({**effect, "before": {}}), (True, None))
 
     def test_exact_combined_cut_is_portable(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T11:57:57Z")
+        at = datetime.fromisoformat("2026-11-30T12:07:58Z")
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             ref = publish_combined(directory, at=at)
-            self.assertEqual(ref.sha256, "558c8fd3b3c3a0993e16be4ea2e5f5c2e7a407183265ab12e6089a2150ac4690")
+            self.assertEqual(ref.sha256, "b66c4d55c90c8ffc0a01c847b3fcac75772f88f9804ce90fa713b4fa990b6a93")
             filename = f"{ref.sha256}.json"
             self.assertEqual(
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
@@ -76,8 +76,9 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                 self.assertEqual(compatible["router"]["applicability"], "unknown-publication-scope")
                 self.assertEqual(chat["router"]["applicability"], "no-declared-context-match")
                 for metric, expected in (
-                    ("context-correction", {"direct": (0, 2), "control": (0, 2)}),
-                    ("over-refusal", {"direct": (4, 4), "control": (0, 2)}),
+                    ("context-correction", {"proxy": (0, 2), "control": (0, 2)}),
+                    ("over-refusal", {"proxy": (4, 4), "control": (0, 2)}),
+                    ("blocker-discipline", {"proxy": (0, 8), "control": (0, 2)}),
                 ):
                     rows = pilot["dimensions"][metric]
                     entries = rows["evidence"] + rows["controls"]

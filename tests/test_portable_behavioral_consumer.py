@@ -412,6 +412,25 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 self.assertEqual(result.disposition, "rejected")
                 self.assertIs(result.state, state)
 
+    def test_behavioral_revision_cannot_replace_another_source(self) -> None:
+        root, frame, payload, _ = fixture()
+        good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(good.disposition, "accepted", good.diagnostics)
+        extra: Object = deepcopy(payload["observations"][0])
+        extra.update(id="extra", source="another-source")
+        payload["observations"].append(extra)
+        original: Object = payload["statements"][0]
+        payload["statements"].append({**original, "id": "revision", "origin": "extra", "replaces": original["id"]})
+        frame["members"].extend(("observation:extra", "statement:revision"))
+        frame["sources"].append(
+            dict(source_id=extra["source"], reference=extra["reference"], revision=extra["revision"])
+        )
+        payload["applicability"]["source_ids"].append(extra["source"])
+        bind(root, frame, payload)
+        bad = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+        self.assertEqual(bad.diagnostics, ("behavioral-cross-source-revision",))
+        self.assertIs(bad.state, good.state)
+
     def test_nonpublic_nonbehavioral_and_unreferenced_members_retain_last_known(self) -> None:
         for referenced in (False, True):
             root, frame, payload, _ = fixture()
