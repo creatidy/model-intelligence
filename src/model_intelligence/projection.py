@@ -3,6 +3,7 @@
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 
+from model_intelligence.behavioral import BehavioralMeasure
 from model_intelligence.evidence import (
     BaselineClaim,
     Benchmark,
@@ -80,7 +81,7 @@ def effective_at(evidence: Evidence, at: datetime, *, conditions: frozenset[str]
             payload = claim.payload
             if isinstance(payload, Capability):
                 dimensions = {"supported": payload.supported}
-            elif isinstance(payload, Benchmark):
+            elif isinstance(payload, Benchmark | BehavioralMeasure):
                 dimensions = {"value": payload.value}
             elif isinstance(payload, Money):
                 dimensions = {"amount": payload.amount}

@@ -11,14 +11,21 @@ from pathlib import Path
 from typing import cast
 from zoneinfo import ZoneInfoNotFoundError
 
-from model_intelligence.contract import PUBLIC_PAYLOAD_SCHEMAS, PublicEvidence, decode_public_evidence
+from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure
+from model_intelligence.contract import (
+    BEHAVIORAL_PAYLOAD_SCHEMA,
+    NATIVE_PAYLOAD_SCHEMA,
+    PublicEvidence,
+    decode_public_evidence,
+)
 from model_intelligence.deltas import projection_delta
-from model_intelligence.evidence import instant, knowledge
+from model_intelligence.evidence import Model, ModelClaim, instant, knowledge
 from model_intelligence.producer import retained
 from model_intelligence.projection import Conflict, effective_at
 from model_intelligence.publication import CutReference, decode_json_object
 
 SCHEMA = "mi.operator-working/1"
+BEHAVIORAL_SCHEMA = "mi.operator-working/2"
 CAPABILITIES: dict[str, object] = {"reads": ["status", "inspect", "export"], "commands": [], "replay": False}
 FACT_KEYS = (
     "latest",
@@ -143,8 +150,63 @@ def _health(data: bytes) -> dict[str, object]:
     return raw
 
 
+def _behavioral_profiles(
+    models: tuple[ModelClaim, ...],
+    public: PublicEvidence,
+    reference: CutReference,
+    at: datetime,
+    conflicts: tuple[Conflict, ...],
+) -> list[dict[str, object]]:
+    profiles: dict[Model, dict[str, list[dict[str, object]]]] = {}
+    observations = {obs.observation_id: obs for obs in public.evidence.observations}
+    conflicted = {identity for conflict in conflicts for identity in conflict.claim_ids}
+    withdrawn = {target for notice in public.active_notices(at) for target in notice.targets}
+    for claim in models:
+        payload = claim.payload
+        if not isinstance(payload, BehavioralMeasure):
+            continue
+        dimensions = profiles.setdefault(claim.subject, {key: [] for key, _, _ in DIMENSIONS})
+        observation = observations[claim.observation_id]
+        state = "reported" if payload.value is not None else "unknown"
+        if observation.stale(at):
+            state = "stale"
+        if claim.claim_id in conflicted:
+            state = "conflicting"
+        if f"statement:{claim.claim_id}" in withdrawn:
+            state = "withdrawn"
+        dimensions[payload.dimension].append(
+            {
+                "statement": f"statement:{claim.claim_id}",
+                "observation": f"observation:{claim.observation_id}",
+                "state": state,
+                "measure": _json(payload),
+                "freshness": "unknown"
+                if observation.fresh_until is None
+                else ("stale" if observation.stale(at) else "bounded"),
+                "comparability": "no-cross-population-comparison",
+            }
+        )
+    return [
+        {
+            "subject": _json(subject),
+            "reference": _json(reference),
+            "dimensions": {
+                key: {"population_unit": unit, "direction": direction, "evidence": entries[key]}
+                for key, unit, direction in DIMENSIONS
+            },
+        }
+        for subject, entries in sorted(profiles.items(), key=lambda pair: canonical(_json(pair[0])))
+    ]
+
+
 def snapshot(
-    directory: Path, *, instance: str, at: datetime, max_bytes: int, checkpoint: str | None = None
+    directory: Path,
+    *,
+    instance: str,
+    at: datetime,
+    max_bytes: int,
+    checkpoint: str | None = None,
+    behavioral: bool = False,
 ) -> dict[str, object]:
     at = instant(at)
     if not instance.strip() or type(max_bytes) is not int or max_bytes < 1:
@@ -155,6 +217,9 @@ def snapshot(
     health: dict[str, object] = {"state": "missing", "sha256": None, "data": None, "correlation": "unavailable"}
     facts: dict[str, object] = {key: [] for key in FACT_KEYS}
     facts["projection"] = {"offers": [], "models": [], "surfaces": [], "conflicts": []}
+    if behavioral:
+        facts["behavioral_profiles"] = []
+    payload_schema = BEHAVIORAL_PAYLOAD_SCHEMA if behavioral else NATIVE_PAYLOAD_SCHEMA
     history: dict[str, object] = {
         "scope": "retained-publication-cuts-only",
         "replay": False,
@@ -166,7 +231,7 @@ def snapshot(
     public: PublicEvidence | None = None
     reference: CutReference | None = None
     try:
-        stored = retained(directory, max_bytes=max_bytes)
+        stored = retained(directory, max_bytes=max_bytes, payload_schema=payload_schema)
         if stored is not None:
             data, reference, public = stored
             publication = {
@@ -217,6 +282,10 @@ def snapshot(
             history["relation"] = "initial"
         known = knowledge(public.evidence, at)
         projection = effective_at(public.evidence, at)
+        if behavioral:
+            facts["behavioral_profiles"] = _behavioral_profiles(
+                projection.models, public, reference, at, projection.conflicts
+            )
 
         def conflicts(items: tuple[Conflict, ...]) -> list[dict[str, object]]:
             return [
@@ -264,7 +333,7 @@ def snapshot(
                     _read(directory / f"{old_ref.sha256}.json", max_bytes),
                     old_ref,
                     max_bytes=max_bytes,
-                    supported_payload_schemas=PUBLIC_PAYLOAD_SCHEMAS,
+                    supported_payload_schemas=frozenset({payload_schema}),
                 )
                 old.check_update(public)
                 projected = projection_delta(effective_at(old.evidence, at), projection)
@@ -286,7 +355,7 @@ def snapshot(
             except (ValueError, OSError, UnicodeError, ZoneInfoNotFoundError, OverflowError):
                 history["relation"] = "gap"
     return {
-        "schema": SCHEMA,
+        "schema": BEHAVIORAL_SCHEMA if behavioral else SCHEMA,
         "product": "model-intelligence",
         "instance": instance,
         "evaluated_at": at.isoformat(),

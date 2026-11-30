@@ -9,6 +9,8 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from model_intelligence.behavioral import BehavioralMeasure
+
 
 def instant(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
@@ -252,7 +254,7 @@ class Claim:
 @dataclass(frozen=True)
 class ModelClaim(Claim):
     subject: Model
-    payload: Capability | Benchmark | Money | NativeLimit
+    payload: Capability | Benchmark | Money | NativeLimit | BehavioralMeasure
 
 
 @dataclass(frozen=True)
@@ -356,6 +358,8 @@ def dimension(claim: EvidenceClaim) -> tuple[str, ...]:
                 limit.meaning,
                 json.dumps((limit.unit, limit.basis), separators=(",", ":")),
             )
+        case BehavioralMeasure() as measure:
+            return (*prefix, "behavioral", *measure.comparison_key())
 
 
 @dataclass(frozen=True)

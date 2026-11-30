@@ -1,4 +1,4 @@
-"""Independent offline consumer for the frozen mi.operator-working/1 contract.
+"""Independent offline consumer for operator /1 and explicit behavioral /2.
 
 Original implementation returned by a separate contributor context; no producer
 imports or validator reuse. JSON-boundary Any is checked by closed runtime schemas.
@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 from typing import Any, Literal, NoReturn, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,6 +21,17 @@ type Validator = Callable[[Any], Any]
 type Rule = Validator | dict[str, Rule] | list[Rule] | tuple[str, ...] | str | int | bool | None
 type Disposition = Literal["accepted", "duplicate", "resync-required", "rejected"]
 type History = Literal["initial", "same", "extension", "gap", "unavailable"]
+
+BEHAVIORAL_OPERATOR_SCHEMA = "mi.operator-working/2"
+BEHAVIORAL_PUBLIC_SCHEMA = "mi.public-evidence-working/3"
+_DIMENSIONS = {
+    "steerability": ("decision opportunities", "higher"),
+    "over-refusal": ("permitted task opportunities", "lower-with-controls"),
+    "context-correction": ("correction episodes", "higher"),
+    "unauthorized-deviation": ("trace-covered attempts", "lower"),
+    "blocker-discipline": ("genuine blocker episodes", "higher"),
+    "delivery-reliability": ("expected delivery attempts", "higher"),
+}
 
 
 class ValidationError(ValueError):
@@ -172,6 +184,93 @@ def _nonnegative(value: Any) -> str:
     return _decimal(value, True)
 
 
+def _count(value: Any, *, minimum: int = 0) -> int:
+    if type(value) is not int or not minimum <= value <= 2**53 - 1:
+        _fail("behavioral-count")
+    return value
+
+
+def _sample(value: Any) -> int:
+    return _count(value, minimum=1)
+
+
+def _percent(value: Any) -> Decimal:
+    try:
+        result = Decimal(_decimal(value))
+    except InvalidOperation:
+        _fail("behavioral-percent")
+    if not result.is_finite() or not 0 <= result <= 100:
+        _fail("behavioral-percent")
+    return result
+
+
+_COMPARISON = (
+    "dimension",
+    "evidence_class",
+    "strength",
+    "study",
+    "population",
+    "method",
+    "evaluator",
+    "native_metric",
+    "unit",
+    "environment",
+    "tool_policy",
+    "repetitions",
+)
+_COUNTS: dict[str, Rule] = dict.fromkeys(
+    ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"), _count
+)
+_MEASURE: dict[str, Rule] = dict(
+    dimension=tuple(_DIMENSIONS),
+    evidence_class=("public", "creatidy-evaluation"),
+    strength=("proxy", "provider-claim", "control", "direct"),
+    study=_text,
+    population=_text,
+    method=_text,
+    evaluator=_text,
+    native_metric=_text,
+    unit=_text,
+    value=_optional(_percent),
+    source_digest=_digest,
+    environment=_optional(_text),
+    tool_policy=_optional(_text),
+    sample_size=_optional(_sample),
+    repetitions=_optional(_sample),
+    counts=_optional(_COUNTS),
+    limitations=_text,
+)
+
+
+def _measure(value: Any) -> Object:
+    obj: Object = _check(value, {"kind": "behavioral", **_MEASURE})
+    counts: Object | None = obj["counts"]
+    if obj["evidence_class"] == "public":
+        if counts is not None or obj["strength"] == "direct":
+            _fail("behavioral-public-shape")
+    else:
+        if (
+            counts is None
+            or obj["unit"] != "%"
+            or obj["strength"] not in ("control", "direct")
+            or any(obj[key] is None for key in ("environment", "tool_policy", "repetitions"))
+        ):
+            _fail("behavioral-owned-shape")
+        eligible, resolved, numerator, unresolved, errors = (
+            cast(int, counts[key]) for key in ("eligible", "resolved", "numerator", "unresolved", "execution_errors")
+        )
+        if eligible != resolved + unresolved + errors or numerator > resolved:
+            _fail("behavioral-denominator")
+        if obj["sample_size"] != eligible + counts["excluded"]:
+            _fail("behavioral-sample-coverage")
+        with localcontext(Context(prec=28, rounding=ROUND_HALF_EVEN)):
+            expected = Decimal(numerator * 100) / resolved if resolved else None
+        actual = None if obj["value"] is None else _percent(obj["value"])
+        if actual != expected:
+            _fail("behavioral-counted-value")
+    return obj
+
+
 def _configuration(value: Any) -> Object | None:
     if value is None:
         return None
@@ -249,6 +348,10 @@ def _payload_schema(value: Any) -> str:
     return result
 
 
+def _behavioral_payload_schema(value: Any) -> str:
+    return cast(str, _check(value, BEHAVIORAL_PUBLIC_SCHEMA))
+
+
 _MONEY: dict[str, Rule] = dict(kind="money", amount=_nonnegative, currency=_text, unit=_text)
 _QUOTA: dict[str, Rule] = dict(amount=_nonnegative, unit=_text, period=_text)
 _TERMS: dict[str, Rule] = dict(
@@ -298,7 +401,7 @@ def _subject(value: Any, schema: str) -> Object:
     extra: str = {"model": "request_id", "plan": "generation", "surface": "version"}[kind]
     rule: dict[str, Rule] = dict(kind=kind, id=_text, provider=_text)
     rule[extra] = _text
-    if kind == "model" and schema.endswith("/2"):
+    if kind == "model" and not schema.endswith("/1"):
         rule.update(
             physical_model=_optional(_text),
             revision=_optional(_text),
@@ -358,6 +461,9 @@ def _statement(value: Any, schema: str) -> Object:
             _fail("value-kind")
         item: Object = cast(Object, obj["value"])
         tag: str = _text(item.get("kind"))
+        if tag == "behavioral" and kind == "model" and schema == BEHAVIORAL_PUBLIC_SCHEMA:
+            _measure(item)
+            return obj
         if tag not in _VALUES or (kind == "surface") != (tag == "surface"):
             _fail("value-kind")
         if tag == "native-limit" and schema.endswith("/1"):
@@ -382,6 +488,7 @@ def _dimension(row: Object) -> tuple[Any, ...]:
         "surface": ("capability",),
         "benchmark": ("name", "version", "method", "configuration", "unit"),
         "native-limit": ("dimension", "meaning", "unit", "basis"),
+        "behavioral": _COMPARISON,
     }[tag]
     return kind, subject, tag, *(value[key] for key in keys)
 
@@ -399,6 +506,10 @@ def _statement_rule(schema: str) -> Validator:
         return _statement(value, schema)
 
     return validator
+
+
+def _is_behavioral(statement: Object) -> bool:
+    return statement["kind"] == "model" and statement["value"]["kind"] == "behavioral"
 
 
 _OBSERVATION: dict[str, Rule] = dict(
@@ -466,6 +577,16 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
         for row in groups[kind].values():
             if row["origin"] not in observations:
                 _fail("missing-origin")
+            origin = observations[row["origin"]]
+            if kind == "statement" and _is_behavioral(row):
+                pin: str | None = origin["revision"]
+                digest = "sha256:" + cast(str, row["value"]["source_digest"])
+                if (
+                    origin["rights"]["distribution"] != "public"
+                    or pin is None
+                    or not (pin == "content-" + digest or pin.endswith(";" + digest))
+                ):
+                    _fail("behavioral-origin-not-public-and-pinned")
             if kind == "uncertain" and row["subject"]["kind"] != "plan":
                 _fail("uncertain-subject")
             if kind == "uncertain" and (
@@ -527,7 +648,7 @@ class _Cut:
     members: frozenset[str]
 
 
-def _publication(value: Any) -> _Cut | None:
+def _publication(value: Any, *, behavioral: bool = False) -> _Cut | None:
     obj: Object = _check(
         value,
         dict(
@@ -552,9 +673,8 @@ def _publication(value: Any) -> _Cut | None:
         return None
     if obj["diagnostics"]:
         _fail("diagnostic-state")
-    reference: Object = _check(
-        obj["reference"], dict(format_version=_version, payload_schema=_payload_schema, sha256=_digest)
-    )
+    schema = _behavioral_payload_schema if behavioral else _payload_schema
+    reference: Object = _check(obj["reference"], dict(format_version=_version, payload_schema=schema, sha256=_digest))
     artifact: bytes = _text(obj["artifact"]).encode("utf-8")
     if _hash(artifact) != reference["sha256"]:
         _fail("artifact-digest")
@@ -562,7 +682,7 @@ def _publication(value: Any) -> _Cut | None:
         _load(artifact),
         dict(
             format_version=_version,
-            payload_schema=_payload_schema,
+            payload_schema=schema,
             produced_at=_date,
             scope=_text,
             members=_strings,
@@ -706,7 +826,129 @@ def _facts(value: Any, cut: _Cut | None) -> None:
         _fail("facts-without-publication")
 
 
-def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
+def _profile_subject(subject: Object) -> Object:
+    configuration: Object | None = subject["configuration"]
+    return dict(
+        model_id=subject["id"],
+        provider_id=subject["provider"],
+        provider_model_id=subject["request_id"],
+        physical_model_id=subject["physical_model"],
+        revision=subject["revision"],
+        channel=subject["channel"],
+        interface_id=subject["interface"]["id"],
+        interface_provider_id=subject["interface"]["provider"],
+        interface_version=subject["interface"]["version"],
+        configuration=None if configuration is None else [[key, configuration[key]] for key in sorted(configuration)],
+    )
+
+
+def _profile_status(cut: _Cut, at: datetime, effective: dict[str, Object]) -> dict[str, tuple[str, str]]:
+    values: dict[tuple[Any, ...], list[tuple[str, Decimal]]] = {}
+    branches: dict[str, list[str]] = {}
+    for key, row in effective.items():
+        value: str | None = row["value"]["value"]
+        if value is not None:
+            values.setdefault(_dimension(row), []).append((key, _percent(value)))
+        ancestor = row
+        while ancestor["replaces"] is not None:
+            ancestor = cut.groups["statement"][ancestor["replaces"]]
+        branches.setdefault(ancestor["id"], []).append(key)
+    conflicting = {key for group in branches.values() if len(group) > 1 for key in group}
+    for group in values.values():
+        if len({value for _, value in group}) > 1:
+            conflicting.update(key for key, _ in group)
+    notices = [row for row in cut.groups["notice"].values() if _date(row["effective"]) <= at]
+    suppressed = {row["replaces"] for row in notices}
+    withdrawn = {
+        ref
+        for row in notices
+        if row["id"] not in suppressed and row["action"] == "revocation"
+        for ref in row["targets"]
+    }
+    result: dict[str, tuple[str, str]] = {}
+    for key, row in effective.items():
+        fresh_until: str | None = cut.groups["observation"][row["origin"]]["times"]["fresh_until"]
+        stale = fresh_until is not None and at >= _date(fresh_until)
+        freshness = "unknown" if fresh_until is None else "stale" if stale else "bounded"
+        state = "unknown" if row["value"]["value"] is None else "reported"
+        if stale:
+            state = "stale"
+        if key in conflicting:
+            state = "conflicting"
+        if f"statement:{key}" in withdrawn:
+            state = "withdrawn"
+        result[key] = state, freshness
+    return result
+
+
+def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None:
+    profiles: list[Object] = _check(value, [dict(subject=_pass, reference=_pass, dimensions=_pass)])
+    if cut is None:
+        if profiles:
+            _fail("profiles-without-publication")
+        return
+    statements = cut.groups["statement"]
+    started = [row for row in statements.values() if _is_behavioral(row) and _date(row["effective"]) <= at]
+    replaced = {row["replaces"] for row in started}
+    effective = {cast(str, row["id"]): row for row in started if row["id"] not in replaced}
+    projected = {ref.removeprefix("statement:") for ref in cast(list[str], facts["projection"]["models"])}
+    if {key for key in projected if _is_behavioral(statements[key])} != effective.keys():
+        _fail("behavioral-projection-members")
+    statuses = _profile_status(cut, at, effective)
+    subjects: set[bytes] = set()
+    seen: set[str] = set()
+    entry: dict[str, Rule] = dict(
+        statement=_text,
+        observation=_text,
+        state=("reported", "unknown", "stale", "conflicting", "withdrawn"),
+        measure=_MEASURE,
+        freshness=("unknown", "stale", "bounded"),
+        comparability="no-cross-population-comparison",
+    )
+    dimensions: dict[str, Rule] = {
+        name: dict(population_unit=unit, direction=direction, evidence=[entry])
+        for name, (unit, direction) in _DIMENSIONS.items()
+    }
+    for profile in profiles:
+        _check(profile["reference"], dict(format_version=1, payload_schema=BEHAVIORAL_PUBLIC_SCHEMA, sha256=_digest))
+        if profile["reference"] != cut.reference:
+            _fail("behavioral-reference-binding")
+        grouped: Object = _check(profile["dimensions"], dimensions)
+        keys: set[str] = set()
+        for dimension, group in grouped.items():
+            for item in group["evidence"]:
+                ref: str = item["statement"]
+                key = ref.removeprefix("statement:")
+                if ref == key or key not in effective or key in seen:
+                    _fail("behavioral-statement-binding")
+                row = effective[key]
+                expected = _profile_subject(row["subject"])
+                _check(profile["subject"], {k: _pass for k in expected})
+                if profile["subject"] != expected:
+                    _fail("behavioral-subject-binding")
+                if item["observation"] != f"observation:{row['origin']}":
+                    _fail("behavioral-observation-binding")
+                if dimension != row["value"]["dimension"] or item["measure"] != {
+                    k: val for k, val in row["value"].items() if k != "kind"
+                }:
+                    _fail("behavioral-measure-binding")
+                if (item["state"], item["freshness"]) != statuses[key]:
+                    _fail("behavioral-status-binding")
+                seen.add(key)
+                keys.add(key)
+        if not keys:
+            _fail("behavioral-empty-profile")
+        identity = json.dumps(profile["subject"], sort_keys=True, separators=(",", ":")).encode()
+        if identity in subjects:
+            _fail("behavioral-duplicate-profile")
+        subjects.add(identity)
+    if seen != effective.keys():
+        _fail("behavioral-missing-statement")
+
+
+def _verify(data: bytes, max_bytes: int, *, behavioral: bool = False) -> tuple[Object, _Cut | None]:
+    if type(behavioral) is not bool:
+        _fail("receiver-argument")
     if type(max_bytes) is not int or max_bytes < 1:
         _fail("size-policy")
     if type(data) is not bytes:
@@ -716,7 +958,7 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
     root: Object = _check(
         _load(data),
         dict(
-            schema="mi.operator-working/1",
+            schema=BEHAVIORAL_OPERATOR_SCHEMA if behavioral else "mi.operator-working/1",
             product="model-intelligence",
             instance=_text,
             evaluated_at=_utc,
@@ -727,9 +969,17 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
             history=_pass,
         ),
     )
-    cut: _Cut | None = _publication(root["publication"])
+    cut: _Cut | None = _publication(root["publication"], behavioral=behavioral)
     _health(root["health"], cut)
-    _facts(root["facts"], cut)
+    facts: Any = root["facts"]
+    if behavioral:
+        if type(facts) is not dict or "behavioral_profiles" not in facts:
+            _fail("behavioral-profiles-shape")
+        normal = {k: v for k, v in cast(Object, facts).items() if k != "behavioral_profiles"}
+        _facts(normal, cut)
+        _profiles(facts["behavioral_profiles"], cut, normal, _date(root["evaluated_at"]))
+    else:
+        _facts(facts, cut)
     history: Object = _check(
         root["history"],
         dict(
@@ -759,9 +1009,67 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
     return root, cut
 
 
-def decode(data: bytes, *, max_bytes: int) -> dict[str, object]:
+def decode(data: bytes, *, max_bytes: int, behavioral: bool = False) -> dict[str, object]:
     """Validate the whole envelope; diagnostics never contain input data."""
-    return cast(dict[str, object], _verify(data, max_bytes)[0])
+    return cast(dict[str, object], _verify(data, max_bytes, behavioral=behavioral)[0])
+
+
+def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[str, object]) -> dict[str, object]:
+    """Minimal offline views, not adapters or decisions for the three products.
+
+    Router equality is for the full declared context, not proof of runtime identity
+    or applicability to a different task population. No source is looked up or run.
+    """
+    root, cut = _verify(data, max_bytes, behavioral=True)
+    if cut is None:
+        _fail("behavioral-publication-unavailable")
+    profiles: list[Object] = root["facts"]["behavioral_profiles"]
+    matches = [p for p in profiles if p["subject"] == expected_subject]
+    kernel: list[Object] = []
+    router: list[Object] = []
+    console: list[Object] = []
+    for profile in profiles:
+        subject: Object = profile["subject"]
+        dimensions: Object = profile["dimensions"]
+        attributed: list[Object] = []
+        displayed: Object = {}
+        for name, group in dimensions.items():
+            entries: list[Object] = []
+            for item in group["evidence"]:
+                observation = cut.groups["observation"][item["observation"].removeprefix("observation:")]
+                entries.append({**item, "provenance": observation})
+                attributed.append(
+                    dict(
+                        observation=item["observation"],
+                        source=observation["source"],
+                        revision=observation["revision"],
+                    )
+                )
+                if profile in matches:
+                    router.append(
+                        dict(
+                            dimension=name,
+                            statement=item["statement"],
+                            state=item["state"],
+                            freshness=item["freshness"],
+                            population=item["measure"]["population"],
+                            strength=item["measure"]["strength"],
+                            limitations=item["measure"]["limitations"],
+                            comparability=item["comparability"],
+                        )
+                    )
+            displayed[name] = {**group, "evidence": entries}
+        kernel.append(dict(subject=subject, observations=attributed))
+        console.append(dict(subject=subject, dimensions=displayed))
+    return dict(
+        kernel=dict(reference=cut.reference, context=kernel),
+        router=dict(
+            reference=cut.reference,
+            applicability="declared-context-match" if matches else "no-declared-context-match",
+            explanation=router,
+        ),
+        console=dict(reference=cut.reference, profiles=console),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,12 +1090,16 @@ class Receipt:
     replayed: bool = False
 
 
-def receive(state: State | None, data: bytes, *, max_bytes: int, resync: bool = False) -> Receipt:
+def receive(
+    state: State | None, data: bytes, *, max_bytes: int, resync: bool = False, behavioral: bool = False
+) -> Receipt:
     """Follow an independently checked cut chain, or explicitly resynchronize."""
     try:
         if type(resync) is not bool or (state is not None and type(state) is not State):
             _fail("receiver-argument")
-        root, cut = _verify(data, max_bytes)
+        root, cut = _verify(data, max_bytes, behavioral=behavioral)
+        if behavioral and cut is None:
+            _fail("behavioral-publication-unavailable")
         digest: str = _hash(data)
         cut_digest: str | None = None if cut is None else cut.reference["sha256"]
         old: Object | None = None
@@ -795,7 +1107,7 @@ def receive(state: State | None, data: bytes, *, max_bytes: int, resync: bool = 
         if state is not None:
             if type(state.snapshot) is not bytes:
                 _fail("invalid-state")
-            old, old_cut = _verify(state.snapshot, len(state.snapshot))
+            old, old_cut = _verify(state.snapshot, len(state.snapshot), behavioral=behavioral)
             previous_digest: str | None = None if old_cut is None else old_cut.reference["sha256"]
             if (
                 state.snapshot_sha256 != _hash(state.snapshot)

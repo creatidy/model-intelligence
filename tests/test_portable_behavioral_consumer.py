@@ -1,0 +1,400 @@
+"""Standalone wire fixtures and local consumer conformance; no MI package needed."""
+
+import hashlib
+import json
+import unittest
+from collections.abc import Callable
+from copy import deepcopy
+from typing import cast
+
+from portable_operator_consumer import Object, behavioral_fixtures, decode, receive
+
+AT = "2026-11-30T11:00:00+00:00"
+LATER = "2026-12-01T11:00:00+00:00"
+LIMIT = 128_000
+PUBLIC = "mi.public-evidence-working/3"
+OPERATOR = "mi.operator-working/2"
+PIN = "v1;sha256:" + "a" * 64
+
+
+def wire(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def bind(root: Object, frame: Object, payload: Object) -> None:
+    frame["payload"] = wire(payload).decode()
+    artifact = wire(frame)
+    ref = dict(format_version=1, payload_schema=frame["payload_schema"], sha256=hashlib.sha256(artifact).hexdigest())
+    root["publication"] = dict(state="available", reference=ref, artifact=artifact.decode(), diagnostics=[])
+    for profile in root["facts"].get("behavioral_profiles", []):
+        profile["reference"] = deepcopy(ref)
+
+
+def fixture() -> tuple[Object, Object, Object, Object]:
+    subject = dict(
+        kind="model",
+        id="example",
+        provider="synthetic",
+        request_id="requested",
+        physical_model=None,
+        revision="build",
+        channel="local",
+        interface=dict(id="harness", provider="synthetic", version="1"),
+        configuration={"effort": "none"},
+    )
+    profile_subject: Object = dict(
+        model_id="example",
+        provider_id="synthetic",
+        provider_model_id="requested",
+        physical_model_id=None,
+        revision="build",
+        channel="local",
+        interface_id="harness",
+        interface_provider_id="synthetic",
+        interface_version="1",
+        configuration=[["effort", "none"]],
+    )
+    dimensions: Object = {
+        name: dict(population_unit=unit, direction=direction, evidence=[])
+        for name, unit, direction in (
+            ("steerability", "decision opportunities", "higher"),
+            ("over-refusal", "permitted task opportunities", "lower-with-controls"),
+            ("context-correction", "correction episodes", "higher"),
+            ("unauthorized-deviation", "trace-covered attempts", "lower"),
+            ("blocker-discipline", "genuine blocker episodes", "higher"),
+            ("delivery-reliability", "expected delivery attempts", "higher"),
+        )
+    }
+    obs = dict(
+        id="o",
+        source="example-source",
+        authority="community",
+        type="measurement",
+        reference="https://example.invalid/test",
+        revision=PIN,
+        rights=dict(distribution="public", license="fixture"),
+        times=dict(acquired=AT, observed=None, published=None, fresh_until=LATER),
+    )
+    payload: Object = dict(
+        applicability=dict(scope="example-scope", channel=None, configuration=None, source_ids=["example-source"]),
+        observations=[obs],
+        statements=[],
+        notices=[],
+        uncertain_campaigns=[],
+    )
+    facts: Object = dict(
+        latest=[],
+        future=[],
+        stale=[],
+        unknown_freshness=[],
+        notices=[],
+        uncertain_campaigns=[],
+        conflicts=[],
+        projection=dict(offers=[], models=[], surfaces=[], conflicts=[]),
+        behavioral_profiles=[dict(subject=profile_subject, reference=None, dimensions=dimensions)],
+    )
+    for key, dimension, population, value, counts in (
+        ("a", "over-refusal", "hard subset", "4.2", None),
+        ("b", "over-refusal", "normal subset", "1", None),
+        ("c", "steerability", "fixture decisions", "0", (1, 1, 0, 0)),
+        ("d", "delivery-reliability", "fixture deliveries", None, (1, 0, 0, 1)),
+    ):
+        measure = dict(
+            dimension=dimension,
+            evidence_class="public" if counts is None else "creatidy-evaluation",
+            strength="proxy" if counts is None else "direct",
+            study="fixture",
+            population=population,
+            method="v1",
+            evaluator="synthetic",
+            native_metric="original label",
+            unit="%",
+            value=value,
+            source_digest="a" * 64,
+            environment=None if counts is None else "local",
+            tool_policy=None if counts is None else "fake effects",
+            sample_size=None if counts is None else counts[0],
+            repetitions=None if counts is None else 2,
+            counts=None
+            if counts is None
+            else dict(
+                zip(
+                    ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"),
+                    (*counts, 0, 0),
+                    strict=True,
+                )
+            ),
+            limitations="Synthetic, not an agent production rate.",
+        )
+        payload["statements"].append(
+            dict(
+                id=key,
+                kind="model",
+                origin="o",
+                subject=deepcopy(subject),
+                effective=AT,
+                replaces=None,
+                value={"kind": "behavioral", **deepcopy(measure)},
+            )
+        )
+        ref = f"statement:{key}"
+        dimensions[dimension]["evidence"].append(
+            dict(
+                statement=ref,
+                observation="observation:o",
+                state="unknown" if value is None else "reported",
+                measure=measure,
+                freshness="bounded",
+                comparability="no-cross-population-comparison",
+            )
+        )
+        facts["latest"].append(ref)
+        facts["projection"]["models"].append(ref)
+    frame: Object = dict(
+        format_version=1,
+        payload_schema=PUBLIC,
+        produced_at=AT,
+        scope="example-scope",
+        sources=[dict(source_id=obs["source"], reference=obs["reference"], revision=obs["revision"])],
+        members=["observation:o", *facts["latest"]],
+        payload=None,
+    )
+    root: Object = dict(
+        schema=OPERATOR,
+        product="model-intelligence",
+        instance="wire-fixture",
+        evaluated_at=AT,
+        facts=facts,
+        capabilities=dict(reads=["status", "inspect", "export"], commands=[], replay=False),
+        health=dict(state="missing", sha256=None, data=None, correlation="unavailable"),
+        history=dict(
+            scope="retained-publication-cuts-only",
+            replay=False,
+            checkpoint=None,
+            relation="initial",
+            evidence_added=[],
+            projection_changed=None,
+        ),
+    )
+    bind(root, frame, payload)
+    return root, frame, payload, profile_subject
+
+
+def profile(root: Object) -> Object:
+    return cast(Object, root["facts"]["behavioral_profiles"][0])
+
+
+def first(root: Object, dimension: str = "over-refusal") -> Object:
+    return cast(Object, profile(root)["dimensions"][dimension]["evidence"][0])
+
+
+def embedded(payload: Object, i: int = 0) -> Object:
+    return cast(Object, payload["statements"][i]["value"])
+
+
+class PortableBehavioralConsumerTest(unittest.TestCase):
+    def test_three_fixtures_and_context_matching(self) -> None:
+        root, _, _, expected_subject = fixture()
+        views = cast(Object, behavioral_fixtures(wire(root), max_bytes=LIMIT, expected_subject=expected_subject))
+        kernel, router, console = (views[key] for key in ("kernel", "router", "console"))
+        for view in (kernel, router, console):
+            self.assertEqual(view["reference"], root["publication"]["reference"])
+        self.assertEqual(set(kernel), {"reference", "context"})
+        self.assertEqual(kernel["context"][0]["subject"], expected_subject)
+        self.assertEqual(set(kernel["context"][0]["observations"][0]), {"observation", "source", "revision"})
+        self.assertEqual(set(router), {"reference", "applicability", "explanation"})
+        self.assertEqual(router["applicability"], "declared-context-match")
+        explanation = cast(list[Object], router["explanation"])
+        self.assertEqual(
+            {row["population"] for row in explanation if row["dimension"] == "over-refusal"},
+            {
+                "hard subset",
+                "normal subset",
+            },
+        )
+        for row in explanation:
+            self.assertEqual(
+                set(row),
+                {
+                    "dimension",
+                    "statement",
+                    "state",
+                    "freshness",
+                    "population",
+                    "strength",
+                    "limitations",
+                    "comparability",
+                },
+            )
+            self.assertEqual(row["comparability"], "no-cross-population-comparison")
+        for config in (None, [], [["effort", None]], [["effort", "high"]]):
+            wrong: dict[str, object] = {**expected_subject, "configuration": config}
+            invalid = cast(Object, behavioral_fixtures(wire(root), max_bytes=LIMIT, expected_subject=wrong))["router"]
+            self.assertEqual(invalid["applicability"], "no-declared-context-match")
+            self.assertEqual(invalid["explanation"], [])
+        dims: Object = console["profiles"][0]["dimensions"]
+        self.assertEqual(len(dims), 6)
+        self.assertEqual(dims["context-correction"]["evidence"], [])
+        zero = dims["steerability"]["evidence"][0]
+        unknown = dims["delivery-reliability"]["evidence"][0]
+        self.assertEqual((zero["measure"]["value"], zero["measure"]["counts"]["resolved"]), ("0", 1))
+        self.assertEqual((unknown["measure"]["value"], unknown["measure"]["counts"]["resolved"]), (None, 0))
+        self.assertEqual(zero["provenance"]["revision"], PIN)
+
+    def test_malformed_profiles_fail_closed(self) -> None:
+        root, _, _, _ = fixture()
+        state = receive(None, wire(root), max_bytes=LIMIT, behavioral=True).state
+        self.assertIsNotNone(state)
+        self.assertEqual(receive(state, wire(root), max_bytes=LIMIT, behavioral=True).disposition, "duplicate")
+        edits: tuple[Callable[[Object], object], ...] = (
+            lambda r: r.update(schema="mi.operator-working/99"),
+            lambda r: r["capabilities"]["commands"].append("admit"),
+            lambda r: r["publication"].update(artifact=r["publication"]["artifact"] + " "),
+            lambda r: profile(r)["reference"].update(sha256="f" * 64),
+            lambda r: profile(r)["subject"].update(configuration=[["effort", None]]),
+            lambda r: profile(r)["dimensions"].pop("blocker-discipline"),
+            lambda r: profile(r)["dimensions"].update(composite_score=100),
+            lambda r: profile(r).update(authority=True),
+            lambda r: first(r).update(admission=True),
+            lambda r: first(r).update(statement="statement:c"),
+            lambda r: first(r).update(observation="statement:o"),
+            lambda r: first(r).update(comparability="comparable"),
+            lambda r: first(r).update(freshness="unknown"),
+            lambda r: first(r)["measure"].update(source_digest="b" * 64),
+            lambda r: first(r)["measure"].update(rating="excellent"),
+            lambda r: r["facts"]["behavioral_profiles"].clear(),
+            lambda r: r["facts"]["projection"]["models"].pop(),
+        )
+        for mutate in edits:
+            bad = deepcopy(root)
+            mutate(bad)
+            receipt = receive(state, wire(bad), max_bytes=LIMIT, behavioral=True)
+            self.assertEqual(receipt.disposition, "rejected", bad)
+            self.assertIs(receipt.state, state)
+        for raw in (b"{", b'{"schema":1,"schema":2}', b"[NaN]", b'"\\ud800"', b"[" * 2000):
+            self.assertIs(receive(state, raw, max_bytes=LIMIT, behavioral=True).state, state)
+        self.assertIs(receive(state, wire(root), max_bytes=20, behavioral=True).state, state)
+
+    def test_rehashed_invalid_cut_cannot_bypass_validation(self) -> None:
+        edits: dict[str, Callable[[Object, Object], object]] = {
+            "unsupported payload": lambda f, _: f.update(payload_schema="mi.public-evidence-working/99"),
+            "wrong legacy payload": lambda f, _: f.update(payload_schema="mi.public-evidence-working/2"),
+            "missing member": lambda f, _: f["members"].remove("statement:a"),
+            "wrong revision manifest": lambda f, _: f["sources"][0].update(revision="other"),
+            "restricted provenance": lambda _, p: p["observations"][0]["rights"].update(distribution="restricted"),
+            "unpinned provenance": lambda f, p: (
+                f["sources"][0].update(revision=None),
+                p["observations"][0].update(revision=None),
+            ),
+            "wrong source content digest": lambda f, p: (
+                f["sources"][0].update(revision="content-sha256:" + "b" * 64),
+                p["observations"][0].update(revision="content-sha256:" + "b" * 64),
+            ),
+            "dangling observation": lambda _, p: p["statements"][0].update(origin="other"),
+            "forbidden evidence class": lambda _, p: embedded(p).update(evidence_class="operational-local"),
+            "invalid digest": lambda _, p: embedded(p).update(source_digest="not-a-hash"),
+            "unknown dimension": lambda _, p: embedded(p).update(dimension="intelligence"),
+            "blank method": lambda _, p: embedded(p).update(method=" "),
+            "undefined strength": lambda _, p: embedded(p).update(strength="direct"),
+            "nonfinite": lambda _, p: embedded(p).update(value="NaN"),
+            "enormous exponent": lambda _, p: embedded(p).update(value="1e9999999999999999999999999"),
+            "out of range": lambda _, p: embedded(p).update(value="100.1"),
+            "inferred counts": lambda _, p: embedded(p).update(counts=embedded(p, 2)["counts"]),
+            "boolean sample size": lambda _, p: embedded(p).update(sample_size=True),
+            "inconsistent eligible": lambda _, p: embedded(p, 2)["counts"].update(eligible=2),
+            "boolean count": lambda _, p: embedded(p, 2)["counts"].update(resolved=True),
+            "sample does not match coverage": lambda _, p: embedded(p, 2).update(sample_size=2),
+            "numerator exceeds resolved": lambda _, p: embedded(p, 2)["counts"].update(numerator=2),
+            "fabricated zero": lambda _, p: embedded(p, 3).update(value="0"),
+            "attempts without tool policy": lambda _, p: embedded(p, 3).update(tool_policy=None),
+            "bad configuration shape": lambda _, p: p["statements"][0]["subject"].update(configuration=[]),
+            "noncomparable revision": lambda _, p: p["statements"][1].update(replaces="a"),
+        }
+        root, _, _, _ = fixture()
+        state = receive(None, wire(root), max_bytes=LIMIT, behavioral=True).state
+        for name, edit in edits.items():
+            with self.subTest(name=name):
+                root, frame, payload, _ = fixture()
+                edit(frame, payload)
+                bind(root, frame, payload)
+                result = receive(state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(result.disposition, "rejected")
+                self.assertIs(result.state, state)
+
+    def test_stale_conflicting_and_withdrawn_evidence_remains_attributed(self) -> None:
+        root, frame, payload, _ = fixture()
+        embedded(payload, 1)["population"] = "hard subset"
+        group = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
+        group[1]["measure"]["population"] = "hard subset"
+        for row in group:
+            row.update(state="conflicting", freshness="stale")
+        payload["notices"] = [
+            dict(
+                id="n",
+                origin="o",
+                targets=["statement:a"],
+                effective=LATER,
+                action="revocation",
+                reported_critical=True,
+                replaces=None,
+            )
+        ]
+        frame["members"].append("notice:n")
+        root["evaluated_at"] = LATER
+        root["facts"].update(stale=["observation:o"], notices=["notice:n"])
+        group[0]["state"] = "withdrawn"
+        for key in ("steerability", "delivery-reliability"):
+            first(root, key).update(state="stale", freshness="stale")
+        bind(root, frame, payload)
+        result = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(result.disposition, "accepted", result.diagnostics)
+        group[1]["state"] = "stale"  # A forged profile cannot hide the conflict.
+        rejected = receive(result.state, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(rejected.disposition, "rejected")
+        self.assertIs(rejected.state, result.state)
+
+    def test_explicit_opt_in_unavailable_and_checkpoint_retention(self) -> None:
+        root, frame, payload, _ = fixture()
+        legacy = deepcopy(root)
+        legacy["schema"] = "mi.operator-working/1"
+        legacy["facts"].pop("behavioral_profiles")
+        legacy["facts"]["latest"].clear()
+        legacy["facts"]["projection"]["models"].clear()
+        old_payload: Object = {**payload, "statements": []}
+        old_frame = {**frame, "members": ["observation:o"]}
+        for version in (1, 2):
+            old_frame["payload_schema"] = f"mi.public-evidence-working/{version}"
+            bind(legacy, old_frame, old_payload)
+            old_state = receive(None, wire(legacy), max_bytes=LIMIT).state
+            self.assertIsNotNone(old_state)
+            refused = receive(old_state, wire(root), max_bytes=LIMIT)
+            self.assertEqual(refused.disposition, "rejected")
+            self.assertIs(refused.state, old_state)
+            self.assertEqual(receive(None, wire(legacy), max_bytes=LIMIT, behavioral=True).disposition, "rejected")
+        state = receive(None, wire(root), max_bytes=LIMIT, behavioral=True).state
+        self.assertIsNotNone(state)
+        root["history"].update(
+            checkpoint=root["publication"]["reference"]["sha256"], relation="same", projection_changed=False
+        )
+        same = receive(state, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual((same.disposition, same.history), ("accepted", "same"))
+        for publication_state in ("empty", "invalid", "unsupported"):
+            missing = deepcopy(root)
+            missing["publication"] = dict(
+                state=publication_state,
+                reference=None,
+                artifact=None,
+                diagnostics={
+                    "empty": [],
+                    "invalid": ["retained-publication-invalid-or-unreadable"],
+                    "unsupported": ["retained-publication-unsupported"],
+                }[publication_state],
+            )
+            missing_facts: Object = {k: [] for k in root["facts"]}
+            missing_facts["projection"] = dict(offers=[], models=[], surfaces=[], conflicts=[])
+            missing["facts"] = missing_facts
+            missing["history"].update(relation="unavailable", projection_changed=None)
+            self.assertEqual(decode(wire(missing), max_bytes=LIMIT, behavioral=True)["schema"], OPERATOR)
+            rejected = receive(same.state, wire(missing), max_bytes=LIMIT, behavioral=True, resync=True)
+            self.assertEqual(rejected.disposition, "rejected")
+            self.assertIs(rejected.state, same.state)

@@ -42,6 +42,8 @@ installed Router adoption, a live intelligence service, private intake or produc
   source-to-publication receipt and explicit configuration/comparability limits.
 - [Ollama input allowance](evidence/OLLAMA_SMOLLM2_135M.md): a measured, versioned
   native limit for one exact `smollm2:135m` raw-generate configuration.
+- [Behavioral reliability](evidence/BEHAVIORAL_RELIABILITY.md): separate model
+  evidence by dimension, an attributed OR-Bench cut, and an opt-in offline view.
 - [Capability boundary record](ARCHITECTURE.md#capability-boundary-record):
   completed/closed #14, merged PR #31, versioned ownership research and guarded
   offline mapping fixtures; not production mapping approval or installed acceptance.

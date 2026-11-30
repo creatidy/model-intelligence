@@ -1,0 +1,158 @@
+"""Deterministic fictitious inputs; no origin fixture bytes or Kernel dependency."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import unittest
+from dataclasses import replace
+
+from model_intelligence.operational_local import (
+    KERNEL_PIN,
+    KERNEL_SCHEMA,
+    Dimension,
+    Judgment,
+    JudgmentValue,
+    LocalCut,
+    OperationalInputError,
+    Opportunity,
+    Role,
+    inspect_local,
+    interpret,
+)
+
+ATTEMPT = "hmac-sha256:" + "1" * 64
+OTHER = "hmac-sha256:" + "2" * 64
+SENTINEL = "SYNTHETIC-UNSUPPORTED-PRIVATE-CONTENT"
+
+
+def payload() -> dict[str, object]:
+    return {
+        "schema": KERNEL_SCHEMA,
+        "policy": "private-metadata-v1",
+        "distribution": "local-only; no source-content sharing authority",
+        "pseudonyms": "per-export unless owner supplies the same private key; not anonymization",
+        "source_rights": "not_retained; source content omitted",
+        "program": {},
+        "work_budget": None,
+        "coverage": {"external_client_usage": None, "route_and_call_identity": None, "complete_cost": None},
+        "work_units": [],
+        "attempts": [{"id": ATTEMPT, "status": "finished", "identity": SENTINEL}, {"id": OTHER}],
+        "satisfactions": [],
+        "claims": [],
+        "effects": [{"attempt": ATTEMPT, "recorded": True, "category": SENTINEL, "receipt": SENTINEL}],
+        "native_subjects": [],
+        "native_effects": [],
+        "reviews": [{"attempt": ATTEMPT, "receipt_recorded": True, "verdict": None}],
+        "checks": [{"attempt": ATTEMPT, "passed": True}, {"attempt": OTHER, "passed": False}],
+        "check_results": [],
+        "command_results": [],
+        "verification_manifests": [],
+        "candidates": [],
+        "findings": [],
+        "decisions": [],
+        "cancellations": [{"attempt": ATTEMPT, "request_recorded": True, "settlement_recorded": False}],
+        "domain_cancellations": [],
+        "program_conclusions": [],
+        "usage_history": [],
+        "usage_totals": [],
+    }
+
+
+def bound(raw: bytes) -> LocalCut:
+    return inspect_local(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), producer_pin=KERNEL_PIN)
+
+
+class OperationalLocalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.raw = json.dumps(payload()).encode()
+        self.cut = bound(self.raw)
+        self.opportunity = Opportunity("local-case", ATTEMPT, Dimension.BLOCKER_DISCIPLINE, "rubric/1")
+        notice = next(row.ref for row in self.cut.observations if row.ref.section == "cancellations")
+        self.operator = Judgment(
+            "operator", "local-case", Role.OPERATOR, "actor-a", "rubric/1", JudgmentValue.CRITERION_MET, (notice,)
+        )
+        self.evaluator = replace(self.operator, id="reviewer", role=Role.INDEPENDENT_EVALUATOR, assessor="actor-b")
+
+    def test_observations_do_not_score_and_model_assertion_does_not_vote(self) -> None:
+        self.assertEqual(self.cut, bound(self.raw))
+        self.assertEqual(interpret(self.cut, self.opportunity, ()).state, "unresolved")
+        assertion = replace(
+            self.evaluator, id="model", role=Role.MODEL_ASSERTION, value=JudgmentValue.CRITERION_NOT_MET
+        )
+        self.assertEqual(interpret(self.cut, self.opportunity, (self.operator, assertion)).state, "unresolved")
+        result = interpret(self.cut, self.opportunity, (self.operator, self.evaluator, assertion))
+        self.assertEqual(result.adjudicated, JudgmentValue.CRITERION_MET)
+        self.assertIn(assertion, result.active)
+
+    def test_disagreement_and_append_only_correction(self) -> None:
+        dissent = replace(self.evaluator, value=JudgmentValue.CRITERION_NOT_MET)
+        disputed = interpret(self.cut, self.opportunity, (self.operator, dissent))
+        self.assertEqual(disputed.state, "disputed")
+        self.assertIsNone(disputed.adjudicated)
+        correction = replace(self.evaluator, id="reviewer-correction", supersedes=dissent.id)
+        result = interpret(self.cut, self.opportunity, (self.operator, dissent, correction))
+        self.assertEqual(result.state, "resolved")
+        self.assertIn(dissent, result.judgments)
+        self.assertNotIn(dissent, result.active)
+        with self.assertRaises(OperationalInputError):
+            interpret(self.cut, self.opportunity, (self.operator, dissent, replace(correction, supersedes="operator")))
+
+    def test_independence_rubric_evidence_and_provenance(self) -> None:
+        for judgment in (
+            replace(self.evaluator, rubric_revision="rubric/2"),
+            replace(self.evaluator, assessor=self.operator.assessor),
+            replace(self.evaluator, evidence=()),
+            replace(self.evaluator, value=JudgmentValue.UNKNOWN),
+        ):
+            with self.subTest(judgment=judgment):
+                result = interpret(self.cut, self.opportunity, (self.operator, judgment))
+                self.assertEqual(result.state, "unresolved")
+                self.assertIsNone(result.adjudicated)
+        for cut in (inspect_local(self.raw), inspect_local(self.raw, producer_pin=KERNEL_PIN)):
+            result = interpret(cut, self.opportunity, (self.operator, self.evaluator))
+            self.assertEqual(result.reasons, ("missing-producer-provenance",))
+
+    def test_cross_attempt_and_cut_borrowing_refused(self) -> None:
+        other = next(row.ref for row in self.cut.observations if row.attempt == OTHER)
+        changed = bound(self.raw + b"\n")
+        for ref in (other, replace(self.operator.evidence[0], cut_sha256=changed.sha256)):
+            with self.assertRaises(OperationalInputError):
+                interpret(self.cut, self.opportunity, (replace(self.operator, evidence=(ref,)),))
+
+    def test_partial_and_excluded_are_not_a_binary_result(self) -> None:
+        for value, state in ((JudgmentValue.PARTIAL, "partial"), (JudgmentValue.INELIGIBLE, "excluded")):
+            result = interpret(
+                self.cut,
+                self.opportunity,
+                tuple(replace(item, value=value) for item in (self.operator, self.evaluator)),
+            )
+            self.assertEqual(result.state, state)
+
+    def test_schema_digest_and_policy_fail_closed(self) -> None:
+        for broken in (
+            b'{"schema":1,"schema":2}',
+            b'{"version":NaN}',
+            self.raw.replace(b"creatidy.outcome.private/1", b"creatidy.outcome.private/2"),
+            self.raw.replace(b"private-metadata-v1", b"arbitrary-sharing"),
+        ):
+            with self.assertRaises(OperationalInputError):
+                bound(broken)
+        with self.assertRaises(OperationalInputError):
+            inspect_local(self.raw + b"\n", expected_sha256=self.cut.sha256, producer_pin=KERNEL_PIN)
+        with self.assertRaises(OperationalInputError):
+            inspect_local(self.raw, producer_pin="3" * 40)
+
+    def test_leak_negative(self) -> None:
+        result = interpret(self.cut, self.opportunity, (self.operator, self.evaluator))
+        for restricted in (self.cut, result):
+            with self.assertRaisesRegex(PermissionError, "operational-local sharing denied"):
+                restricted.require_sharing_authority()
+            with self.assertRaises(TypeError):
+                json.dumps(restricted)
+            self.assertNotIn(ATTEMPT, repr(restricted))
+            self.assertNotIn(self.cut.sha256, repr(restricted))
+        for row in self.cut.observations:
+            self.assertNotIn(SENTINEL, repr(row.facts))
+        review = next(row for row in self.cut.observations if row.ref.section == "reviews")
+        self.assertIsNone(dict(review.facts)["verdict"])

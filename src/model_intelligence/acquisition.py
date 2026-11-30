@@ -29,7 +29,7 @@ class Source:
         parsed = urlsplit(self.reference)
         if (
             parsed.scheme != "https"
-            or parsed.hostname not in {"raw.githubusercontent.com", "docs.z.ai"}
+            or parsed.hostname not in {"raw.githubusercontent.com", "docs.z.ai", "arxiv.org"}
             or parsed.username is not None
             or parsed.password is not None
             or parsed.port not in {None, 443}
@@ -37,6 +37,8 @@ class Source:
             or parsed.fragment
         ):
             raise ValueError("unexpected-source-origin")
+        if parsed.hostname == "arxiv.org" and parsed.path != "/html/2405.20947v5":
+            raise ValueError("unexpected-source-path")
         if parsed.hostname == "raw.githubusercontent.com" and not any(
             parsed.path.startswith(prefix) for prefix in ("/anomalyco/models.dev/", TERMINAL_BENCH_SUBMISSIONS_PREFIX)
         ):
@@ -92,6 +94,11 @@ def fetch(source: Source, *, at: datetime, timeout: float) -> Capture:
                 raise ValueError("source-partial-or-unexpected-response")
             if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                 raise ValueError("source-compressed-response")
+            if (
+                urlsplit(source.reference).hostname == "arxiv.org"
+                and response.headers.get_content_type() != "text/html"
+            ):
+                raise ValueError("source-unexpected-content-type")
             data = response.read(source.max_bytes + 1)
             length = response.headers.get("Content-Length")
             declared_length: int | None = None
