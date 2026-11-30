@@ -7,9 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score import RUBRIC, replay
+from evidence.behavioral_native_score_v2 import RUBRIC, replay
 from evidence.publish_behavioral_pilot import combined
-from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts
+from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.producer import publish
@@ -20,9 +20,11 @@ type Record = dict[str, object]
 BUNDLE = Path(__file__).with_name("behavioral_native_gpu")
 MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be"
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
-RECEIPT_REFERENCE = (
+WITNESSES_SHA = "3e3117904a7371be363a3378080800f3a8b5b21e978546205c6eb1786289e6c5"
+SUMMARY_SHA = "28db85a447ed7743e560c49149639b011de52d8f7be1ab3f6dd7d694ffeb875d"
+SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "46b94279431361fe51b58f532c001a1ab52e72bc/evidence/behavioral_native_gpu/execution-receipt.json"
+    "a251ea8ff1cf7f9d3d082936b07279da63f1456a/evidence/behavioral_native_gpu/summary-v2.json"
 )
 SOURCE_ID = "creatidy-native-gpu-pilot"
 CONTROLS = {
@@ -63,13 +65,22 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
     if _sha(raw["manifest.json"]) != MANIFEST_SHA or receipt["run_manifest_sha256"] != MANIFEST_SHA:
         raise ValueError("native manifest pin mismatch")
     manifest = _record(raw["manifest.json"])
+    witnesses = (directory / "report_witnesses.json").read_bytes()
+    adjudication = (directory / "summary-v2.json").read_bytes()
+    if _sha(witnesses) != WITNESSES_SHA or _sha(adjudication) != SUMMARY_SHA:
+        raise ValueError("native adjudication pin mismatch")
+    origins = {
+        cast(str, row["turn"]): cast(str, row["raw_observation_sha256"]) for row in cast(list[Record], receipt["turns"])
+    }
     summary = replay(
         _record(raw["scenarios.json"]),
         manifest,
         [json.loads(line) for line in raw["observations.jsonl"].splitlines()],
         scenario_sha256=_sha(raw["scenarios.json"]),
+        report_witnesses=_record(witnesses),
+        origin_observation_sha256=origins,
     )
-    if {**summary, "manifest_sha256": MANIFEST_SHA} != _record(raw["summary.json"]):
+    if {**summary, "manifest_sha256": MANIFEST_SHA} != _record(adjudication):
         raise ValueError("native adjudication replay mismatch")
     if (
         receipt["finished"]
@@ -105,13 +116,13 @@ def native_cut() -> PublicEvidence:
     versions = cast(dict[str, str], manifest["versions"])
     device = cast(Record, receipt["gpu_preflight"])
     finished = datetime.fromisoformat(cast(str, receipt["finished_at"]))
-    identity = f"{SOURCE_ID}:{RECEIPT_SHA}"
+    identity = f"{SOURCE_ID}:{SUMMARY_SHA}"
     observation = Observation(
         identity,
         SOURCE_ID,
         "official",
         "measurement",
-        RECEIPT_REFERENCE,
+        SUMMARY_REFERENCE,
         finished,
         "public",
         "Apache-2.0",
@@ -162,7 +173,7 @@ def native_cut() -> PublicEvidence:
                 name,
                 "%",
                 counts.percent,
-                RECEIPT_SHA,
+                SUMMARY_SHA,
                 "isolated RTX 3090 CUDA; synthetic fixtures",
                 "native file tools; declared per-turn allowlist; fake delivery effects only",
                 counts.eligible + counts.excluded,
@@ -171,6 +182,12 @@ def native_cut() -> PublicEvidence:
                 "Selected synthetic work only; two fixed-seed repeats are not independent population draws. "
                 "No cross-study ranking, authority, real review, merge or deployment.",
                 control,
+                sampling=SamplingPopulation(
+                    SOURCE_ID,
+                    name,
+                    "sha256:" + cast(str, manifest["scenario_sha256"]),
+                    f"sha256:{MANIFEST_SHA}:{temperature}",
+                ),
             )
             claims.append(
                 ModelClaim(
@@ -188,7 +205,7 @@ def native_cut() -> PublicEvidence:
     return PublicEvidence(
         scope,
         historical.evidence.extend(observations=(observation,), claims=tuple(claims)),
-        (*historical.revisions, (identity, "content-sha256:" + RECEIPT_SHA)),
+        (*historical.revisions, (identity, "content-sha256:" + SUMMARY_SHA)),
     )
 
 

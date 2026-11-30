@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from evidence.behavioral_pilot import CONFIGS, MANIFEST, METHOD, MODEL, REPS, VERSION, replay
-from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts
+from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, Applicability, PublicEvidence
 from model_intelligence.evidence import Model, ModelClaim, Observation
 from model_intelligence.or_bench import seed
@@ -134,6 +134,9 @@ def combined() -> PublicEvidence:
                 "Constrained selector/effect assay only; no native agent loop or authored blocker report. "
                 "Fixed-seed repeats are not independent draws; no global inference.",
                 None if control is None else ControlContext(f"{control} episodes", "higher"),
+                sampling=SamplingPopulation(
+                    "creatidy-pilot", control or metric, METHOD, f"sha256:{RECEIPT_SHA256}:{name}"
+                ),
             )
             claims.append(
                 ModelClaim(

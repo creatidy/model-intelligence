@@ -222,6 +222,8 @@ _COUNTS: dict[str, Rule] = dict.fromkeys(
     ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"), _count
 )
 _CONTROL: dict[str, Rule] = dict(population_unit=_text, direction=("higher", "lower"))
+_SAMPLING_FIELDS = ("source_id", "population_id", "population_version", "sample_id")
+_SAMPLING: dict[str, Rule] = dict.fromkeys(_SAMPLING_FIELDS, _text)
 _MEASURE: dict[str, Rule] = dict(
     dimension=tuple(_DIMENSIONS),
     evidence_class=("public", "creatidy-evaluation"),
@@ -241,6 +243,7 @@ _MEASURE: dict[str, Rule] = dict(
     counts=_optional(_COUNTS),
     limitations=_text,
     control=_optional(_CONTROL),
+    sampling=_SAMPLING,
 )
 
 
@@ -495,8 +498,10 @@ def _dimension(row: Object) -> tuple[Any, ...]:
         "behavioral": _COMPARISON,
     }[tag]
     identity = (kind, subject, tag, *(value[key] for key in keys))
-    if tag == "behavioral" and value["control"] is not None:
-        return (*identity, value["control"]["population_unit"], value["control"]["direction"])
+    if tag == "behavioral":
+        identity = (*identity, *(value["sampling"][field] for field in _SAMPLING_FIELDS))
+        if value["control"] is not None:
+            return (*identity, value["control"]["population_unit"], value["control"]["direction"])
     return identity
 
 
@@ -590,6 +595,8 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
                 _fail("missing-origin")
             origin = observations[row["origin"]]
             if kind == "statement" and _is_behavioral(row):
+                if row["value"]["sampling"]["source_id"] != origin["source"]:
+                    _fail("behavioral-sampling-source-mismatch")
                 pin: str | None = origin["revision"]
                 digest = "sha256:" + cast(str, row["value"]["source_digest"])
                 if pin is None or not (pin == "content-" + digest or pin.endswith(";" + digest)):
@@ -619,12 +626,6 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
                         _fail("revision-boundary")
                     if kind == "statement" and _dimension(cursor) != _dimension(previous):
                         _fail("revision-comparability")
-                    if (
-                        kind == "statement"
-                        and _is_behavioral(cursor)
-                        and (observations[cursor["origin"]]["source"] != observations[previous["origin"]]["source"])
-                    ):
-                        _fail("behavioral-cross-source-revision")
                     if kind == "notice" and cursor["targets"] != previous["targets"]:
                         _fail("notice-comparability")
                     if kind == "notice" and (
@@ -1113,6 +1114,7 @@ def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[s
                                 state=item["state"],
                                 freshness=item["freshness"],
                                 population=measure["population"],
+                                sampling=measure["sampling"],
                                 strength=measure["strength"],
                                 native_metric=measure["native_metric"],
                                 population_unit=context["population_unit"],

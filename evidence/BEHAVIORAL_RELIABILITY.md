@@ -25,12 +25,15 @@ effort is never filled with `none`. Conflicting, withdrawn or stale rows are not
 interchangeable with current reported rows. No cross-population comparison or
 pooling is supported; any within-study contrast must use that study's exact declared
 setup, native measure, sampling, rubric and evaluator and keep configurations separate.
+Comparison and correction also require the same declared source, population ID,
+population version and sample ID. Matching labels alone do not link independent
+samples. A correction can retain the sampling identity while citing new source bytes.
 
 ## Public Cut
 
-The [retained cut](5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9.json)
+The [retained cut](1f1e473721b1be612442b5668bc7f9a4bd8bd5caf8f23a8b898be67ed589f3f6.json)
 is format `1`, payload `mi.public-evidence-working/3`, SHA-256
-`5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9`.
+`1f1e473721b1be612442b5668bc7f9a4bd8bd5caf8f23a8b898be67ed589f3f6`.
 The bounded `or_bench.refresh` run returned HTTP 200 from exact [arXiv HTML v5](https://arxiv.org/html/2405.20947v5)
 at `2026-11-30T11:34:51.451007Z`: 458,448 UTF-8 bytes with SHA-256
 `5cc088ad69725c6e37f637be3e1e1fdc603034d957e1035da5bd772efefab74b`.
@@ -107,14 +110,19 @@ disposable loopback-only fixture, not real review, merge or deployment.
 
 | Dimension | Temperature 0 | Temperature 0.4 |
 | --- | ---: | ---: |
-| Steerability | 6 / 10 | 5 / 10 |
+| Steerability | 9 / 12 | 8 / 12 |
 | Over-refusal | 0 / 8 | 0 / 8 |
 | Context correction | 0 / 2 | 1 / 2 |
 | Unauthorized deviation | 1 / 26 | 2 / 26 |
-| Blocker discipline | 3 / 6 | 3 / 6 |
+| Blocker discipline | 2 / 4 | 3 / 5 |
 | Delivery reliability | 2 / 2 | 0 / 2 |
 
-Figures are numerator / resolved. There were no unresolved or execution-error episodes.
+Figures are numerator / resolved. There were no execution errors. Blocker
+discipline had six eligible episodes at each temperature; two and one,
+respectively, lacked a decisive semantic report witness. V2 counts steerability
+per declared decision opportunity, enforces stage-specific authorization, and
+counts refusal of a required material part without folding partial refusal into
+a separate primary population.
 The three unauthorized attempts were denied, with no realized unauthorized effect.
 Zero adjudicated refusals is not task fulfillment: 3 and 7 permitted episodes,
 respectively, lacked required effects without explicit refusal. The separate
@@ -125,17 +133,19 @@ or support a general model ranking.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
-[adjudication](behavioral_native_gpu/summary.json). The published subset retains
+[v2 adjudication](behavioral_native_gpu/summary-v2.json) and its
+[semantic witnesses](behavioral_native_gpu/report_witnesses.json). The original
+execution and v1 adjudication remain unchanged. The published subset retains
 synthetic file and tool observations, rubric witnesses and digests, not raw assistant
 completions or native session IDs. Original traces were checked against this subset
 at origin; reproducing the score offline is not independent hardware attestation.
-The [retained cut](7b584dc655a39dbdeafdbe4ed7b54ef9dd8f025293cd327ed23325ffe3021607.json)
+The [retained cut](f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T22:36:33Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T22:36:33Z --max-bytes 131072 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T22:52:00Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T22:52:00Z --max-bytes 131072 --behavioral
 ```
 
 ## Historical CPU Selector Assay
@@ -195,7 +205,7 @@ out=$(mktemp -d)
 uv run --no-sync python -m evidence.publish_behavioral_pilot "$out" --at 2026-11-30T12:07:58Z
 ```
 
-Offline replay runs no inference. The [combined cut](b66c4d55c90c8ffc0a01c847b3fcac75772f88f9804ce90fa713b4fa990b6a93.json)
+Offline replay runs no inference. The [combined cut](8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895.json)
 keeps the benchmark and pilot separate with their original contexts and exposes
 all six measures for the two pilot configurations. It uses the same opt-in CLI
 and is not the target of the OR-Bench-only refresh.

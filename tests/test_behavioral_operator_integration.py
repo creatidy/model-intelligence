@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
@@ -14,12 +15,19 @@ from typing import cast
 from portable_operator_consumer import Object, behavioral_fixtures, decode, receive
 
 from evidence.publish_behavioral_pilot import RECEIPT_REFERENCE, RECEIPT_SHA256, amendment_outcome, publish_combined
-from model_intelligence.behavioral import BehavioralMeasure
+from model_intelligence.behavioral import BehavioralMeasure, SamplingPopulation
 from model_intelligence.cli import main
-from model_intelligence.contract import Applicability, PublicEvidence
+from model_intelligence.contract import (
+    BEHAVIORAL_PAYLOAD_SCHEMA,
+    Applicability,
+    PublicEvidence,
+    decode_public_evidence,
+    encode_public_evidence,
+)
 from model_intelligence.evidence import Evidence, Model, ModelClaim, Observation
 from model_intelligence.operator import canonical, snapshot
 from model_intelligence.producer import publish
+from model_intelligence.projection import effective_at
 
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
@@ -44,7 +52,7 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             ref = publish_combined(directory, at=at)
-            self.assertEqual(ref.sha256, "b66c4d55c90c8ffc0a01c847b3fcac75772f88f9804ce90fa713b4fa990b6a93")
+            self.assertEqual(ref.sha256, "8f9099300b8de417649943d26548780cc60f086764513e12146434015ad5f895")
             filename = f"{ref.sha256}.json"
             self.assertEqual(
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
@@ -130,11 +138,60 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             repetitions=None,
             counts=None,
             limitations="Synthetic example only.",
+            sampling=SamplingPopulation("synthetic", "permitted-fixtures", "1", "sample-a"),
         )
         claim = ModelClaim(model, measure, claim_id="proxy", observation_id="reported", effective_from=at)
         app = Applicability("fixture-behavioral", None, None, frozenset({"synthetic"}))
         pin = "content-sha256:" + measure.source_digest
         cut = PublicEvidence(app, Evidence((observation,), (claim,)), (("reported", pin),))
+
+        artifact, reference = encode_public_evidence(cut, produced_at=at, payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA)
+        for sampling, error in (
+            (None, "payload-shape"),
+            ({**asdict(measure.sampling), "population_version": 1}, "payload-text"),
+            ({**asdict(measure.sampling), "source_id": "unbound"}, "behavioral-sampling-source-mismatch"),
+        ):
+            with self.subTest(wire_sampling=sampling):
+                frame = cast(Object, json.loads(artifact))
+                payload = cast(Object, json.loads(frame["payload"]))
+                measure_row = payload["statements"][0]["value"]
+                if sampling is None:
+                    measure_row.pop("sampling")
+                else:
+                    measure_row["sampling"] = sampling
+                frame["payload"] = canonical(payload).decode()
+                bad_artifact = canonical(frame)
+                bad_reference = replace(reference, sha256=hashlib.sha256(bad_artifact).hexdigest())
+                with self.assertRaisesRegex(ValueError, error):
+                    _ = decode_public_evidence(
+                        bad_artifact,
+                        bad_reference,
+                        max_bytes=maximum,
+                        supported_payload_schemas=frozenset({BEHAVIORAL_PAYLOAD_SCHEMA}),
+                    )
+
+        for field in ("source_id", "population_id", "population_version", "sample_id"):
+            with self.subTest(field=field):
+                sampling = replace(measure.sampling, **{field: "independent"})
+                other_observation = replace(observation, observation_id="other", source_id=sampling.source_id)
+                other = replace(
+                    claim,
+                    claim_id="independent",
+                    observation_id="other",
+                    payload=replace(measure, sampling=sampling, value=Decimal("4.2")),
+                )
+                retained = cut.evidence.extend(observations=(other_observation,), claims=(other,))
+                self.assertEqual(effective_at(retained, at).conflicts, ())
+                with self.assertRaisesRegex(ValueError, "revision must reference comparable retained history"):
+                    _ = cut.evidence.extend(
+                        observations=(other_observation,), claims=(replace(other, revises=claim.claim_id),)
+                    )
+        with self.assertRaisesRegex(ValueError, "behavioral-sampling-source-mismatch"):
+            _ = Evidence((replace(observation, source_id="unknown"),), (claim,))
+        conflict = cut.evidence.extend(
+            claims=(replace(claim, claim_id="alternate", payload=replace(measure, value=Decimal(2))),)
+        )
+        self.assertEqual([item.claim_ids for item in effective_at(conflict, at).conflicts], [("alternate", "proxy")])
 
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
@@ -169,18 +226,19 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             self.assertEqual(console["provenance"]["revision"], pin)
 
             revised_observation = replace(observation, observation_id="corrected", retrieved_at=later)
+            corrected_digest = hashlib.sha256(b"corrected synthetic source").hexdigest()
             corrected = replace(
                 claim,
                 claim_id="correction",
                 observation_id="corrected",
                 effective_from=later,
                 revises="proxy",
-                payload=replace(measure, value=Decimal("1.25")),
+                payload=replace(measure, value=Decimal("1.25"), source_digest=corrected_digest),
             )
             update = PublicEvidence(
                 app,
                 Evidence((observation, revised_observation), (claim, corrected)),
-                (("reported", pin), ("corrected", "v2;sha256:" + measure.source_digest)),
+                (("reported", pin), ("corrected", "v2;sha256:" + corrected_digest)),
             )
             newer = publish(
                 directory,
@@ -191,9 +249,10 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                 payload_schema=public_schema,
             )
             args[4] = later.isoformat()
+            updated_bytes = output("export", "--behavioral", "--checkpoint", ref.sha256)
             follow = receive(
                 first.state,
-                output("export", "--behavioral", "--checkpoint", ref.sha256),
+                updated_bytes,
                 max_bytes=maximum,
                 behavioral=True,
             )
@@ -201,6 +260,11 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             self.assertIsNotNone(follow.state)
             assert follow.state is not None
             self.assertEqual(follow.state.cut_sha256, newer.sha256)
+            updated_view = cast(Object, behavioral_fixtures(updated_bytes, max_bytes=maximum, expected_subject=subject))
+            entries = updated_view["console"]["profiles"][0]["dimensions"]["over-refusal"]["evidence"]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual((entries[0]["statement"], entries[0]["state"]), ("statement:correction", "reported"))
+            self.assertEqual(entries[0]["measure"]["sampling"], asdict(measure.sampling))
             old = receive(follow.state, data, max_bytes=maximum, behavioral=True)
             self.assertEqual(old.disposition, "resync-required")
             self.assertIs(old.state, follow.state)

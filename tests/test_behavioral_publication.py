@@ -22,7 +22,7 @@ from model_intelligence.publication import CutReference
 AT = datetime.fromisoformat("2026-11-30T11:34:51.451007+00:00")
 LIMIT = 65536
 SCHEMA = BEHAVIORAL_PAYLOAD_SCHEMA
-DIGEST = "5aaaf11a5774a9e3b846dec31f88465b1f01ad09a8a24093a5fcbfd3e87693d9"
+DIGEST = "1f1e473721b1be612442b5668bc7f9a4bd8bd5caf8f23a8b898be67ed589f3f6"
 
 
 def _publish(path: Path, cut: PublicEvidence, at: datetime = AT) -> CutReference:
@@ -183,11 +183,16 @@ class BehavioralPublication(unittest.TestCase):
         assert isinstance(original, ModelClaim)
         assert isinstance(original.payload, BehavioralMeasure)
         observation = replace(cut.evidence.observations[0], observation_id="source-b-observation", source_id="source-b")
-        claim = replace(original, claim_id="source-b-claim", observation_id=observation.observation_id)
+        claim = replace(
+            original,
+            claim_id="source-b-claim",
+            observation_id=observation.observation_id,
+            payload=replace(original.payload, sampling=replace(original.payload.sampling, source_id="source-b")),
+        )
         scope = replace(cut.applicability, source_ids=cut.applicability.source_ids | {"source-b"})
         revisions = (*cut.revisions, (observation.observation_id, "content-sha256:" + original.payload.source_digest))
         _ = PublicEvidence(scope, cut.evidence.extend(observations=(observation,), claims=(claim,)), revisions)
-        with self.assertRaisesRegex(ValueError, "behavioral-cross-source-revision"):
+        with self.assertRaisesRegex(ValueError, "revision must reference comparable retained history"):
             _ = PublicEvidence(
                 scope,
                 cut.evidence.extend(observations=(observation,), claims=(replace(claim, revises=original.claim_id),)),

@@ -1,6 +1,6 @@
 """Behavioral measures are contextual evidence, not scores or authority."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from typing import Final
 
@@ -57,6 +57,29 @@ class ControlContext:
 
 
 @dataclass(frozen=True)
+class SamplingPopulation:
+    """Source-local population/version and sample, independent of the result's content pin.
+
+    Corrections of the same sample keep this identity. A new sample requires a
+    distinct sample ID even if the labels, protocol and reported value are identical.
+    """
+
+    source_id: str
+    population_id: str
+    population_version: str
+    sample_id: str
+
+    def __post_init__(self) -> None:
+        for value in self.key():
+            if type(value) is not str or not value.strip():
+                raise ValueError("invalid-behavioral-sampling-identity")
+            value.encode("utf-8")
+
+    def key(self) -> tuple[str, str, str, str]:
+        return self.source_id, self.population_id, self.population_version, self.sample_id
+
+
+@dataclass(frozen=True)
 class BehavioralMeasure:
     dimension: str
     evidence_class: str
@@ -76,8 +99,11 @@ class BehavioralMeasure:
     counts: Counts | None
     limitations: str
     control: ControlContext | None = None
+    sampling: SamplingPopulation = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        if type(self.sampling) is not SamplingPopulation:
+            raise ValueError("invalid-behavioral-sampling-identity")
         if self.dimension not in {entry[0] for entry in DIMENSIONS}:
             raise ValueError("unknown-behavioral-dimension")
         if (self.evidence_class, self.strength) not in {
@@ -129,6 +155,7 @@ class BehavioralMeasure:
 
     def comparison_key(self) -> tuple[str, ...]:
         return (
+            *self.sampling.key(),
             self.dimension,
             self.evidence_class,
             self.strength,

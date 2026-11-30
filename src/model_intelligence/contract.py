@@ -8,7 +8,7 @@ from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 
-from model_intelligence.behavioral import BehavioralMeasure, ControlContext, Counts
+from model_intelligence.behavioral import BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.deltas import evidence_delta
 from model_intelligence.evidence import (
     BaselineClaim,
@@ -203,7 +203,6 @@ class PublicEvidence:
     def __post_init__(self) -> None:
         observed = {item.observation_id: item for item in self.evidence.observations}
         pins = dict(self.revisions)
-        statements = {item.claim_id: item for item in self.evidence.claims}
         for claim in self.evidence.claims:
             if isinstance(claim, ModelClaim) and isinstance(claim.payload, BehavioralMeasure):
                 if observed[claim.observation_id].distribution != "public":
@@ -212,10 +211,6 @@ class PublicEvidence:
                 digest_pin = "sha256:" + claim.payload.source_digest
                 if pin is None or not (pin == "content-" + digest_pin or pin.endswith(";" + digest_pin)):
                     raise ValueError("behavioral-observation-needs-digest-pin")
-                if claim.revises is not None:
-                    predecessor = statements[claim.revises]
-                    if observed[predecessor.observation_id].source_id != observed[claim.observation_id].source_id:
-                        raise ValueError("behavioral-cross-source-revision")
         if frozenset(item.source_id for item in observed.values()) != self.applicability.source_ids:
             raise ValueError("incomplete-declared-source-coverage")
         if len(dict(self.revisions)) != len(self.revisions) or set(dict(self.revisions)) != set(observed):
@@ -440,6 +435,7 @@ def _optional_int(value: object) -> int | None:
 
 def _read_behavioral(raw: dict[str, object]) -> BehavioralMeasure:
     item = _shape(raw, {"kind"} | {field.name for field in fields(BehavioralMeasure)})
+    sampling = _shape(item["sampling"], {field.name for field in fields(SamplingPopulation)})
     counts = None
     if item["counts"] is not None:
         values = _shape(item["counts"], {field.name for field in fields(Counts)})
@@ -469,6 +465,12 @@ def _read_behavioral(raw: dict[str, object]) -> BehavioralMeasure:
         counts,
         _text(item["limitations"]),
         control,
+        sampling=SamplingPopulation(
+            _text(sampling["source_id"]),
+            _text(sampling["population_id"]),
+            _text(sampling["population_version"]),
+            _text(sampling["sample_id"]),
+        ),
     )
 
 

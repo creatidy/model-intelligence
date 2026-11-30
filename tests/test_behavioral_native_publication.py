@@ -28,11 +28,11 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
         self.assertEqual(len(claims), 20)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-11-30T22:36:33Z")
+        at = datetime.fromisoformat("2026-11-30T22:52:00Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "7b584dc655a39dbdeafdbe4ed7b54ef9dd8f025293cd327ed23325ffe3021607")
+            self.assertEqual(ref.sha256, "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
             view = snapshot(path, at=at, max_bytes=131072, instance="native", behavioral=True)

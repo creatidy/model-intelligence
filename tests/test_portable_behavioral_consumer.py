@@ -126,6 +126,9 @@ def fixture() -> tuple[Object, Object, Object, Object]:
             ),
             limitations="Synthetic, not an agent production rate.",
             control=None,
+            sampling=dict(
+                source_id=obs["source"], population_id=population, population_version="1", sample_id="frozen-sample"
+            ),
         )
         payload["statements"].append(
             dict(
@@ -225,6 +228,7 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                     "state",
                     "freshness",
                     "population",
+                    "sampling",
                     "native_metric",
                     "population_unit",
                     "direction",
@@ -384,6 +388,13 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
             "dangling observation": lambda _, p: p["statements"][0].update(origin="other"),
             "forbidden evidence class": lambda _, p: embedded(p).update(evidence_class="operational-local"),
             "invalid digest": lambda _, p: embedded(p).update(source_digest="not-a-hash"),
+            "missing sampling identity": lambda _, p: embedded(p).pop("sampling"),
+            "null sampling identity": lambda _, p: embedded(p).update(sampling=None),
+            "empty population identity": lambda _, p: embedded(p)["sampling"].update(population_id=" "),
+            "missing sample identifier": lambda _, p: embedded(p)["sampling"].pop("sample_id"),
+            "non-text population version": lambda _, p: embedded(p)["sampling"].update(population_version=1),
+            "unknown sampling field": lambda _, p: embedded(p)["sampling"].update(unknown="1"),
+            "unbound sampling source": lambda _, p: embedded(p)["sampling"].update(source_id="another-source"),
             "unknown dimension": lambda _, p: embedded(p).update(dimension="intelligence"),
             "blank method": lambda _, p: embedded(p).update(method=" "),
             "undefined strength": lambda _, p: embedded(p).update(strength="direct"),
@@ -412,24 +423,46 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 self.assertEqual(result.disposition, "rejected")
                 self.assertIs(result.state, state)
 
-    def test_behavioral_revision_cannot_replace_another_source(self) -> None:
-        root, frame, payload, _ = fixture()
-        good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
-        self.assertEqual(good.disposition, "accepted", good.diagnostics)
-        extra: Object = deepcopy(payload["observations"][0])
-        extra.update(id="extra", source="another-source")
-        payload["observations"].append(extra)
-        original: Object = payload["statements"][0]
-        payload["statements"].append({**original, "id": "revision", "origin": "extra", "replaces": original["id"]})
-        frame["members"].extend(("observation:extra", "statement:revision"))
-        frame["sources"].append(
-            dict(source_id=extra["source"], reference=extra["reference"], revision=extra["revision"])
-        )
-        payload["applicability"]["source_ids"].append(extra["source"])
-        bind(root, frame, payload)
-        bad = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
-        self.assertEqual(bad.diagnostics, ("behavioral-cross-source-revision",))
-        self.assertIs(bad.state, good.state)
+    def test_identical_labels_do_not_join_distinct_sampling_identities(self) -> None:
+        for field in ("source_id", "population_id", "population_version", "sample_id"):
+            with self.subTest(field=field):
+                root, frame, payload, subject = fixture()
+                a = embedded(payload)
+                b = embedded(payload, 1)
+                b.update(population=a["population"], sampling=deepcopy(a["sampling"]))
+                b["sampling"][field] = "independent"
+                rows = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
+                rows[1]["measure"] = {key: value for key, value in b.items() if key != "kind"}
+                if field == "source_id":
+                    extra: Object = deepcopy(payload["observations"][0])
+                    extra.update(id="extra", source="independent")
+                    payload["observations"].append(extra)
+                    payload["statements"][1]["origin"] = extra["id"]
+                    payload["applicability"]["source_ids"].append(extra["source"])
+                    rows[1]["observation"] = "observation:extra"
+                    frame["members"].append("observation:extra")
+                    frame["sources"].append(
+                        dict(source_id=extra["source"], reference=extra["reference"], revision=extra["revision"])
+                    )
+                bind(root, frame, payload)
+                good = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+                self.assertEqual(good.disposition, "accepted", good.diagnostics)
+                views = cast(Object, behavioral_fixtures(wire(root), max_bytes=LIMIT, expected_subject=subject))
+                states = {
+                    row["statement"]: (row["state"], row["sampling"][field]) for row in views["router"]["explanation"]
+                }
+                self.assertEqual(states["statement:a"], ("reported", a["sampling"][field]))
+                self.assertEqual(states["statement:b"], ("reported", "independent"))
+                rows[1]["state"] = "conflicting"
+                forged = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(forged.disposition, "rejected")
+                self.assertIs(forged.state, good.state)
+                rows[1]["state"] = "reported"
+                payload["statements"][1]["replaces"] = "a"
+                bind(root, frame, payload)
+                bad = receive(good.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
+                self.assertEqual(bad.diagnostics, ("revision-comparability",))
+                self.assertIs(bad.state, good.state)
 
     def test_nonpublic_nonbehavioral_and_unreferenced_members_retain_last_known(self) -> None:
         for referenced in (False, True):
@@ -464,9 +497,10 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
 
     def test_stale_conflicting_and_withdrawn_evidence_remains_attributed(self) -> None:
         root, frame, payload, _ = fixture()
-        embedded(payload, 1)["population"] = "hard subset"
+        same = dict(population=embedded(payload)["population"], sampling=deepcopy(embedded(payload)["sampling"]))
+        embedded(payload, 1).update(same)
         group = cast(list[Object], profile(root)["dimensions"]["over-refusal"]["evidence"])
-        group[1]["measure"]["population"] = "hard subset"
+        group[1]["measure"].update(same)
         for row in group:
             row.update(state="conflicting", freshness="stale")
         payload["notices"] = [
