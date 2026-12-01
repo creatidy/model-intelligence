@@ -149,6 +149,7 @@ def fixture() -> tuple[Object, Object, Object, Object]:
                 observation="observation:o",
                 state="unknown" if value is None else "reported",
                 measure=measure,
+                population_unit=dimensions[dimension]["population_unit"] if counts is not None else None,
                 freshness="bounded",
                 comparability="no-cross-population-comparison",
             )
@@ -260,6 +261,12 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 "normal subset",
             },
         )
+        public_proxy = next(row for row in explanation if row["statement"] == "statement:a")
+        self.assertIsNone(public_proxy["population_unit"])
+        self.assertEqual(
+            {row["statement"]: row["population_unit"] for row in explanation if row["strength"] == "direct"},
+            {"statement:c": "decision opportunities", "statement:d": "expected delivery attempts"},
+        )
         for row in explanation:
             self.assertEqual(
                 set(row),
@@ -347,6 +354,7 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                     control=dict(population_unit=population_unit, direction=direction),
                 )
                 item["measure"].update(deepcopy(fields))
+                item["population_unit"] = population_unit
                 embedded(payload, index).update(deepcopy(fields))
                 bind(root, frame, payload)
                 data = wire(root)
@@ -376,6 +384,21 @@ class PortableBehavioralConsumerTest(unittest.TestCase):
                 untyped = receive(initial.state, wire(root), max_bytes=LIMIT, behavioral=True, resync=True)
                 self.assertEqual(untyped.diagnostics, ("behavioral-control-context",))
                 self.assertIs(untyped.state, initial.state)
+
+    def test_public_proxy_cannot_inherit_owner_dimension_unit(self) -> None:
+        root, _, _, subject = fixture()
+        accepted = receive(None, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual(accepted.disposition, "accepted", accepted.diagnostics)
+        self.assertEqual(profile(root)["dimensions"]["over-refusal"]["population_unit"], "permitted task opportunities")
+        self.assertIsNone(first(root)["population_unit"])
+        views = cast(Object, behavioral_fixtures(wire(root), max_bytes=LIMIT, expected_subject=subject))
+        proxy = next(row for row in views["router"]["explanation"] if row["statement"] == "statement:a")
+        self.assertIsNone(proxy["population_unit"])
+
+        first(root)["population_unit"] = "permitted task opportunities"
+        rejected = receive(accepted.state, wire(root), max_bytes=LIMIT, behavioral=True)
+        self.assertEqual((rejected.disposition, rejected.diagnostics), ("rejected", ("behavioral-population-unit",)))
+        self.assertIs(rejected.state, accepted.state)
 
     def test_malformed_profiles_fail_closed(self) -> None:
         root, _, _, _ = fixture()

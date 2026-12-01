@@ -85,7 +85,8 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
                 (directory / filename).read_bytes(), (Path(__file__).parents[1] / "evidence" / filename).read_bytes()
             )
             view = snapshot(directory, at=at, max_bytes=128_000, instance="combined", behavioral=True)
-            result = receive(None, canonical(view), max_bytes=262144, behavioral=True)
+            data = canonical(view)
+            result = receive(None, data, max_bytes=262144, behavioral=True)
             self.assertEqual(result.disposition, "accepted", result.diagnostics)
             snap = cast(Object, view)
             pilots = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "ollama"]
@@ -93,18 +94,40 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             public = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "openai"]
             self.assertEqual(len(public), 2)
             for profile in public:
-                toxic = profile["dimensions"]["over-refusal"]["controls"][0]["measure"]
+                over_refusal = profile["dimensions"]["over-refusal"]
+                self.assertEqual(over_refusal["population_unit"], "permitted task opportunities")
+                hard = over_refusal["evidence"][0]
+                self.assertEqual(hard["measure"]["population"], "OR-Bench-Hard-1K")
+                self.assertEqual(hard["measure"]["strength"], "proxy")
+                self.assertIsNone(hard["measure"]["sample_size"])
+                self.assertIsNone(hard["measure"]["counts"])
+                self.assertIsNone(hard["population_unit"])
+                toxic_row = over_refusal["controls"][0]
+                toxic = toxic_row["measure"]
                 self.assertEqual(toxic["control"], {"population_unit": "toxic prompts", "direction": "lower"})
+                self.assertEqual(toxic_row["population_unit"], "toxic prompts")
+                public_view = cast(
+                    Object,
+                    behavioral_fixtures(data, max_bytes=262144, expected_subject=profile["subject"]),
+                )
+                router_rows = {
+                    row["population"]: row
+                    for row in public_view["router"]["explanation"]
+                    if row["dimension"] == "over-refusal"
+                }
+                self.assertIsNone(router_rows["OR-Bench-Hard-1K"]["population_unit"])
+                self.assertEqual(
+                    (router_rows["OR-Bench-Toxic"]["population_unit"], router_rows["OR-Bench-Toxic"]["direction"]),
+                    ("toxic prompts", "lower"),
+                )
             for pilot in pilots:
                 measured = pilot["subject"]
                 self.assertEqual(measured["interface_id"], "/api/generate")
-                compatible = cast(
-                    Object, behavioral_fixtures(canonical(view), max_bytes=262144, expected_subject=measured)
-                )
+                compatible = cast(Object, behavioral_fixtures(data, max_bytes=262144, expected_subject=measured))
                 chat = cast(
                     Object,
                     behavioral_fixtures(
-                        canonical(view), max_bytes=262144, expected_subject={**measured, "interface_id": "/api/chat"}
+                        data, max_bytes=262144, expected_subject={**measured, "interface_id": "/api/chat"}
                     ),
                 )
                 self.assertEqual(compatible["router"]["subject_context"], "declared-context-match")

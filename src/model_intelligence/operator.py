@@ -177,6 +177,7 @@ def _behavioral_profiles(
 ) -> list[dict[str, object]]:
     profiles: dict[Model, dict[tuple[str, str], list[dict[str, object]]]] = {}
     observations = {obs.observation_id: obs for obs in public.evidence.observations}
+    dimension_units = {dimension: unit for dimension, unit, _ in DIMENSIONS}
     conflicted = {identity for conflict in conflicts for identity in conflict.claim_ids}
     for claim in models:
         payload = claim.payload
@@ -198,6 +199,13 @@ def _behavioral_profiles(
                 "observation": f"observation:{claim.observation_id}",
                 "state": state,
                 "measure": _json(payload),
+                "population_unit": (
+                    payload.control.population_unit
+                    if payload.control is not None
+                    else dimension_units[payload.dimension]
+                    if payload.evidence_class == "creatidy-evaluation"
+                    else None
+                ),
                 "freshness": "unknown"
                 if observation.fresh_until is None
                 else ("stale" if observation.stale(at) else "bounded"),

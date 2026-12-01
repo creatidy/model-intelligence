@@ -1016,6 +1016,7 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
         observation=_text,
         state=("reported", "unknown", "stale", "conflicting", "withdrawn"),
         measure=_MEASURE,
+        population_unit=_optional(_text),
         freshness=("unknown", "stale", "bounded"),
         comparability="no-cross-population-comparison",
     )
@@ -1052,6 +1053,16 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
                     _fail("behavioral-measure-binding")
                 if control != (row["value"]["control"] is not None):
                     _fail("behavioral-control-group")
+                measure: Object = item["measure"]
+                expected_unit = (
+                    measure["control"]["population_unit"]
+                    if measure["control"] is not None
+                    else group["population_unit"]
+                    if measure["evidence_class"] == "creatidy-evaluation"
+                    else None
+                )
+                if item["population_unit"] != expected_unit:
+                    _fail("behavioral-population-unit")
                 if (item["state"], item["freshness"]) != statuses[key]:
                     _fail("behavioral-status-binding")
                 seen.add(key)
@@ -1220,7 +1231,7 @@ def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[s
                                 sampling=measure["sampling"],
                                 strength=measure["strength"],
                                 native_metric=measure["native_metric"],
-                                population_unit=context["population_unit"],
+                                population_unit=item["population_unit"],
                                 direction=context["direction"],
                                 limitations=measure["limitations"],
                                 comparability=item["comparability"],
