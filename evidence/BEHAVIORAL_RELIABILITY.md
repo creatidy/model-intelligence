@@ -176,7 +176,7 @@ the model-run completion time. Publication dates are not asserted. Execution
 errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
-The [retained cut](8ba32eeb20d9d93ccce2b1825bc6cb85bc1796ae571054a3fbeacefa352543ae.json)
+The [retained cut](d20158c42ea468f9ce62e1c4814d8351b88f09a94cd4c41ff9c7dfb22f9ad3ad.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
 It extends all seven sampling-aware predecessor checkpoints, retaining their
 original statements and observations. Source notices mark the superseded GPU
@@ -196,8 +196,8 @@ attributed diagnostic; resolve its origin and targets in the embedded cut.
 ```sh
 out=$(mktemp -d)
 uv run --no-sync python -m evidence.behavioral_native_score_v6 evidence/behavioral_native_gpu --summary-output /tmp/mi58-summary.json --ledger-output /tmp/mi58-facts.json
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-12-01T02:50:00Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-12-01T02:50:00Z --max-bytes 524288 --behavioral
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-12-01T01:53:04Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-12-01T01:53:04Z --max-bytes 524288 --behavioral
 ```
 
 ## Historical CPU Selector Assay

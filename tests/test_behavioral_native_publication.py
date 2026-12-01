@@ -31,7 +31,7 @@ from model_intelligence.projection import effective_at
 
 class BehavioralNativePublicationTests(unittest.TestCase):
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
-        at = datetime.fromisoformat("2026-12-01T02:50:00Z")
+        at = datetime.fromisoformat("2026-12-01T01:53:04Z")
         cap = 524288
         for digest in GPU_PREDECESSORS:
             with self.subTest(digest=digest), TemporaryDirectory() as work:
@@ -147,11 +147,11 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
         self.assertEqual(len(claims), 140)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-12-01T02:50:00Z")
+        at = datetime.fromisoformat("2026-12-01T01:53:04Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "8ba32eeb20d9d93ccce2b1825bc6cb85bc1796ae571054a3fbeacefa352543ae")
+            self.assertEqual(ref.sha256, "d20158c42ea468f9ce62e1c4814d8351b88f09a94cd4c41ff9c7dfb22f9ad3ad")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
             view = snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True)
