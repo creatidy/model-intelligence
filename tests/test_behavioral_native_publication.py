@@ -1,5 +1,6 @@
 """GPU study publication and replay are deterministic and offline."""
 
+import json
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,7 @@ from evidence.publish_behavioral_native import (
     V4_ADJUDICATED_AT,
     V5_ADJUDICATED_AT,
     V6_ADJUDICATED_AT,
+    assert_v6_measurement_parity,
     counts_from_adjudication,
     native_cut,
     publish_native,
@@ -31,6 +33,14 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralNativePublicationTests(unittest.TestCase):
+    def test_v7_unknown_trace_resolution_cannot_publish_new_v6_measurements(self) -> None:
+        v6 = json.loads((BUNDLE / "summary-v6.json").read_bytes())
+        v7 = json.loads((BUNDLE / "summary-v7.json").read_bytes())
+        assert_v6_measurement_parity(v7, v6)
+        v7["configurations"][0]["metrics"]["unauthorized-deviation"]["numerator"] += 1
+        with self.assertRaisesRegex(ValueError, "changed retained v6"):
+            assert_v6_measurement_parity(v7, v6)
+
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
         at = datetime.fromisoformat("2026-12-01T02:50:00Z")
         cap = 524288

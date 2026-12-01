@@ -81,6 +81,14 @@ def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record
     return receipt, manifest, summary
 
 
+def assert_v6_measurement_parity(v7_summary: Record, v6_summary: Record) -> None:
+    metadata = {"schema", "rubric", "rubric_sha256"}
+    if {key: value for key, value in v7_summary.items() if key not in metadata} != {
+        key: value for key, value in v6_summary.items() if key not in metadata
+    }:
+        raise ValueError("v7 replay changed retained v6 observations or aggregates")
+
+
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
     v7_bytes = (directory / "summary-v7.json").read_bytes()
@@ -90,11 +98,7 @@ def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Re
     v6 = _record(v6_bytes)
     if _sha(v6_bytes) != SUMMARY_SHA or summary["rubric"] != V7_RUBRIC:
         raise ValueError("native v6 published-summary pin mismatch")
-    metadata = {"schema", "rubric", "rubric_sha256"}
-    if {key: value for key, value in summary.items() if key not in metadata} != {
-        key: value for key, value in v6.items() if key not in metadata
-    }:
-        raise ValueError("v7 replay changed retained v6 observations or aggregates")
+    assert_v6_measurement_parity(summary, v6)
     return receipt, manifest, summary
 
 
