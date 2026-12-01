@@ -8,8 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v5 import RUBRIC
-from evidence.behavioral_native_score_v5 import replay_bundle as replay_native_bundle
+from evidence.behavioral_native_score_v6 import RUBRIC
+from evidence.behavioral_native_score_v6 import replay_bundle as replay_native_bundle
 from evidence.publish_behavioral_pilot import retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, PublicEvidence, SourceNotice
@@ -22,16 +22,17 @@ type Record = dict[str, object]
 BUNDLE = Path(__file__).with_name("behavioral_native_gpu")
 MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be"
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
-SUMMARY_SHA = "335ced93404a728f5572514ccf0c096ed9dd629028eef43427b823e35007ac07"
+SUMMARY_SHA = "a09d5f931cf31c2583bc0ff723751fd51ed00b6b47904436cb61dd7a7c560e1e"
 SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "42f2470f29021cf442f7bc5283fcffec3a6eff90/evidence/behavioral_native_gpu/summary-v5.json"
+    "26fdb17954fb0bdff4ecde0bb7992927b0a3bbdd/evidence/behavioral_native_gpu/summary-v6.json"
 )
 # The pinned commit is the first retained evidence of this corrected adjudication.
-ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T00:59:29Z")
+ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T01:44:08Z")
 V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
 V3_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
 V4_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:56:07Z")
+V5_ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T00:59:29Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
 GPU_PREDECESSORS = (
     "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8",
@@ -40,6 +41,7 @@ GPU_PREDECESSORS = (
     "394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa",
     "019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a",
     "1cf85ecdfca2c100cab78913e496353af3ed73391bd34a53f457d86797f7947b",
+    "9d5be81cfc442acbd5326c5f08b5f1507f0a4fe1e978960c72902f774ddd444f",
 )
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
@@ -74,7 +76,7 @@ def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record
 
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
-    adjudication = (directory / "summary-v5.json").read_bytes()
+    adjudication = (directory / "summary-v6.json").read_bytes()
     if _sha(adjudication) != SUMMARY_SHA or summary != _record(adjudication):
         raise ValueError("native adjudication replay mismatch")
     return receipt, manifest, summary
@@ -191,7 +193,7 @@ def native_cut() -> PublicEvidence:
         and f"statement:{claim.claim_id}" not in previously_withdrawn
     )
     # The new rubric is intentionally not a comparable revision of the old one.
-    notice = SourceNotice("native-v4-replaced-by-v5", identity, retired, ADJUDICATED_AT, "revocation", None)
+    notice = SourceNotice("native-v5-replaced-by-v6", identity, retired, ADJUDICATED_AT, "revocation", None)
     cut = replace(
         prior,
         evidence=prior.evidence.extend(observations=(observation,), claims=tuple(claims)),
