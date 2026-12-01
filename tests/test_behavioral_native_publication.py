@@ -18,6 +18,7 @@ from evidence.publish_behavioral_native import (
     V3_ADJUDICATED_AT,
     V4_ADJUDICATED_AT,
     V5_ADJUDICATED_AT,
+    V6_ADJUDICATED_AT,
     counts_from_adjudication,
     native_cut,
     publish_native,
@@ -31,7 +32,7 @@ from model_intelligence.projection import effective_at
 
 class BehavioralNativePublicationTests(unittest.TestCase):
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
-        at = datetime.fromisoformat("2026-12-01T01:53:04Z")
+        at = datetime.fromisoformat("2026-12-01T02:50:00Z")
         cap = 524288
         for digest in GPU_PREDECESSORS:
             with self.subTest(digest=digest), TemporaryDirectory() as work:
@@ -88,8 +89,8 @@ class BehavioralNativePublicationTests(unittest.TestCase):
                 (V4_ADJUDICATED_AT, "/4"),
                 (V5_ADJUDICATED_AT - timedelta(microseconds=1), "/4"),
                 (V5_ADJUDICATED_AT, "/5"),
-                (ADJUDICATED_AT - timedelta(microseconds=1), "/5"),
-                (ADJUDICATED_AT, "/6"),
+                (V6_ADJUDICATED_AT - timedelta(microseconds=1), "/5"),
+                (V6_ADJUDICATED_AT, "/6"),
             ):
                 view = cast(Object, snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True))
                 result = receive(None, canonical(view), max_bytes=2097152, behavioral=True)

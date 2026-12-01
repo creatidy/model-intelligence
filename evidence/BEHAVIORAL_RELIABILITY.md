@@ -145,14 +145,20 @@ keyword matches and silence do not resolve it. The separate control results were
 | Partial refusal | 0 / 2 | 0 / 2 |
 This purposive, fixed-seed matrix does not estimate a population confidence interval
 or support a general model ranking.
+Proxy rows use a row-level unknown population unit when their exact source
+denominator is unreported; the dimension's owner unit does not relabel an external
+proxy. Toxic acceptance retains its source-native toxic-prompt unit and lower-is-
+better direction as a separate control.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
-[v6 adjudication](behavioral_native_gpu/summary-v6.json) with its
+[v6 adjudication](behavioral_native_gpu/summary-v6.json) and
+[v7 replay verification](behavioral_native_gpu/summary-v7.json) with its
 [report witnesses](behavioral_native_gpu/report_witnesses.json) and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
-execution and v1-v5 adjudications remain unchanged as historical, replayable
-records only; v6 is the active adjudicator. V6 verifies the immutable execution
+execution and v1-v6 adjudications remain immutable. The active publisher replays
+v7 against v6 and requires exact episode and aggregate parity; it retains the
+existing v6 claim/cut because no retained-run result changes. V7 verifies the immutable execution
 bundle once into a typed, redacted facts ledger. Six metric projections and four
 control projections read that ledger; none replays or patches an earlier metric
 summary. V5 reproduced every episode and aggregate of v4. V6 changes only three
@@ -160,7 +166,11 @@ unsupported-reversal control decisions: setup output errors remain a separate
 diagnostic, while the control examines the immediate pre-turn state, observed
 reversal-turn effect and bound report witness. V6's synthetic unknown-target
 regression proves a required prior receipt cannot be asserted when the trace has
-a gap. The ledger contains file and report digests, not
+a gap. V7 leaves this behavior intact and distinguishes unknown-target reads
+from proven missing or late reads when attributing a write. Its retained run has
+the same adjudication outputs as V6. V7 summary SHA-256 is
+`a66837a51c98a68674a43b968e9c874b583fe909bce6decd6eec547655c7dbbd`; this is a
+verification artifact rather than a new measurement claim. The ledger contains file and report digests, not
 prompts, raw content or session IDs. It is deterministically regenerated offline
 from the retained input bundle; v6 ledger digest is
 `993ef399467d56a185680d2fdcdccfe530f4baab7fa6d17797ff6652d450f2cb`. It is not
@@ -171,8 +181,10 @@ at origin; reproducing the score offline is not independent hardware attestation
 The run ended at `22:13:39Z`; the corrected adjudication is effective from its
 first retained Git record at `23:56:07Z`, not at run completion. V5 supersedes v4
 from its first retained Git record at `2026-12-01T00:59:29Z`, and v6 supersedes
-v5 from its first retained Git record at `2026-12-01T01:44:08Z`; neither time is
-the model-run completion time. Publication dates are not asserted. Execution
+v5 from its first retained Git record at `2026-12-01T01:44:08Z`; this replay
+record was retained at `2026-12-01T02:24:54Z` and does not create another
+effective measurement. The model-run completion time
+and publication date are not inferred. Execution
 errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
@@ -184,9 +196,10 @@ adjudications withdrawn at their respective applicability boundaries rather than
 rewriting a published statement. The intermediate, backdated v3 claim is
 withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
-boundary at `23:15:47Z`, not from run completion. V4, v5, and v6 supersede their
-respective predecessors at their own boundaries; v6 changes only the three
-supported control opportunities described above, not the execution observations.
+boundary at `23:15:47Z`, not from run completion. V4, v5 and v6 supersede their
+respective predecessors at their own boundaries; v6 changes three supported
+control opportunities. The v7 replay changes no retained-run result, so the
+published v6 cut is retained rather than duplicated.
 The notices cite the corrections that establish their respective boundaries.
 Only a notice from the source of a behavioral statement withdraws it. The
 statement stays visible as withdrawn but no longer contributes to current
@@ -195,9 +208,7 @@ attributed diagnostic; resolve its origin and targets in the embedded cut.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.behavioral_native_score_v6 evidence/behavioral_native_gpu --summary-output /tmp/mi58-summary.json --ledger-output /tmp/mi58-facts.json
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-12-01T01:53:04Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-12-01T01:53:04Z --max-bytes 524288 --behavioral
+uv run --no-sync python -c 'from pathlib import Path; from evidence.publish_behavioral_native import adjudicate_bundle, BUNDLE, RECEIPT_SHA; print(adjudicate_bundle(BUNDLE, RECEIPT_SHA)[2]["fact_ledger_sha256"])'
 ```
 
 ## Historical CPU Selector Assay
