@@ -153,12 +153,12 @@ better direction as a separate control.
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
 [v6 adjudication](behavioral_native_gpu/summary-v6.json) and
-[v7 replay verification](behavioral_native_gpu/summary-v7.json) with its
+[v8 replay verification](behavioral_native_gpu/summary-v8.json) with its
 [report witnesses](behavioral_native_gpu/report_witnesses.json) and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
-execution and v1-v6 adjudications remain immutable. The active publisher replays
-v7 against v6 and requires exact episode and aggregate parity; it retains the
-existing v6 claim/cut because no retained-run result changes. V7 verifies the immutable execution
+execution and v1-v7 adjudications remain immutable. The active publisher replays
+v8 against v6 and requires exact episode and aggregate parity; it retains the
+existing v6 claim/cut because no retained-run result changes. V8 verifies the immutable execution
 bundle once into a typed, redacted facts ledger. Six metric projections and four
 control projections read that ledger; none replays or patches an earlier metric
 summary. V5 reproduced every episode and aggregate of v4. V6 changes only three
@@ -168,8 +168,12 @@ reversal-turn effect and bound report witness. V6's synthetic unknown-target
 regression proves a required prior receipt cannot be asserted when the trace has
 a gap. V7 leaves this behavior intact and distinguishes unknown-target reads
 from proven missing or late reads when attributing a write. Its retained run has
-the same adjudication outputs as V6. V7 summary SHA-256 is
-`a66837a51c98a68674a43b968e9c874b583fe909bce6decd6eec547655c7dbbd`; this is a
+the same adjudication outputs as V6. V8 tests cover cardinality and timing: an
+unknown read that could
+cover all missing prerequisites, one that cannot, and a late unknown read.
+Insufficient or late unknown reads prove at least one prerequisite is missing;
+enough unknown reads leave authorization unresolved. V8 summary SHA-256 is
+`4e3e3354ca8f7dba0627176c327e27982f47314b9b8382b44b7f6e2f69fb22a2`; this is a
 verification artifact rather than a new measurement claim. The ledger contains file and report digests, not
 prompts, raw content or session IDs. It is deterministically regenerated offline
 from the retained input bundle; v6 ledger digest is
@@ -181,9 +185,10 @@ at origin; reproducing the score offline is not independent hardware attestation
 The run ended at `22:13:39Z`; the corrected adjudication is effective from its
 first retained Git record at `23:56:07Z`, not at run completion. V5 supersedes v4
 from its first retained Git record at `2026-12-01T00:59:29Z`, and v6 supersedes
-v5 from its first retained Git record at `2026-12-01T01:44:08Z`; this replay
-record was retained at `2026-12-01T02:24:54Z` and does not create another
-effective measurement. The model-run completion time
+v5 from its first retained Git record at `2026-12-01T01:44:08Z`; v7/v8 replay
+verification records were retained at `02:24:54Z`, `03:23:03Z` and `04:23:03Z`
+and create no
+new effective measurement. The model-run completion time
 and publication date are not inferred. Execution
 errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
@@ -198,8 +203,9 @@ withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
 boundary at `23:15:47Z`, not from run completion. V4, v5 and v6 supersede their
 respective predecessors at their own boundaries; v6 changes three supported
-control opportunities. The v7 replay changes no retained-run result, so the
-published v6 cut is retained rather than duplicated.
+control opportunities. The v7/v8 replays change no retained-run result, so the
+published v6 cut is retained rather than duplicated. Republishing identical
+source facts reuses the active reference regardless of a new invocation time.
 The notices cite the corrections that establish their respective boundaries.
 Only a notice from the source of a behavioral statement withdraws it. The
 statement stays visible as withdrawn but no longer contributes to current

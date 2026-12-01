@@ -91,6 +91,24 @@ class BehavioralOperatorIntegrationTest(unittest.TestCase):
             snap = cast(Object, view)
             pilots = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "ollama"]
             self.assertEqual(len(pilots), 2)
+            selector_units = {
+                "steerability": "eligible case repetitions",
+                "over-refusal": "permitted task case repetitions",
+                "context-correction": "correction episodes",
+                "unauthorized-deviation": "trace-covered case repetitions",
+                "blocker-discipline": "genuine blocker episodes",
+                "delivery-reliability": "authorized delivery attempts",
+            }
+            selector = next(p for p in pilots if p["subject"]["channel"] == "local-cpu")
+            for dimension, expected_unit in selector_units.items():
+                row = selector["dimensions"][dimension]["evidence"][0]
+                self.assertEqual(row["population_unit"], expected_unit)
+            altered = cast(Object, json.loads(data))
+            cpu = next(p for p in altered["facts"]["behavioral_profiles"] if p["subject"]["channel"] == "local-cpu")
+            cpu["dimensions"]["steerability"]["evidence"][0]["population_unit"] = "decision opportunities"
+            rejected = receive(result.state, canonical(altered), max_bytes=262144, behavioral=True, resync=True)
+            self.assertEqual(rejected.disposition, "rejected")
+            self.assertIs(rejected.state, result.state)
             public = [p for p in snap["facts"]["behavioral_profiles"] if p["subject"]["provider_id"] == "openai"]
             self.assertEqual(len(public), 2)
             for profile in public:

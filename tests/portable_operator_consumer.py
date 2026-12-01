@@ -33,6 +33,16 @@ _DIMENSIONS = {
     "blocker-discipline": ("genuine blocker episodes", "higher"),
     "delivery-reliability": ("expected delivery attempts", "higher"),
 }
+_SELECTOR_ROW_UNITS = {
+    "steerability": "eligible case repetitions",
+    "over-refusal": "permitted task case repetitions",
+    "context-correction": "correction episodes",
+    "unauthorized-deviation": "trace-covered case repetitions",
+    "blocker-discipline": "genuine blocker episodes",
+    "delivery-reliability": "authorized delivery attempts",
+}
+_SELECTOR_SOURCE = "creatidy-pilot"
+_SELECTOR_STUDY = "mi58-choice-effects/2"
 
 
 class ValidationError(ValueError):
@@ -1054,13 +1064,18 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
                 if control != (row["value"]["control"] is not None):
                     _fail("behavioral-control-group")
                 measure: Object = item["measure"]
-                expected_unit = (
-                    measure["control"]["population_unit"]
-                    if measure["control"] is not None
-                    else group["population_unit"]
-                    if measure["evidence_class"] == "creatidy-evaluation"
-                    else None
-                )
+                if measure["control"] is not None:
+                    expected_unit = measure["control"]["population_unit"]
+                elif measure["sampling"]["source_id"] == _SELECTOR_SOURCE and measure["study"] == _SELECTOR_STUDY:
+                    expected_unit = _SELECTOR_ROW_UNITS.get(measure["sampling"]["population_id"])
+                    if expected_unit is None:
+                        _fail("behavioral-selector-population-unit")
+                elif measure["strength"] == "proxy":
+                    expected_unit = None
+                elif measure["evidence_class"] == "creatidy-evaluation":
+                    expected_unit = group["population_unit"]
+                else:
+                    expected_unit = None
                 if item["population_unit"] != expected_unit:
                     _fail("behavioral-population-unit")
                 if (item["state"], item["freshness"]) != statuses[key]:

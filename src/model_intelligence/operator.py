@@ -38,6 +38,16 @@ FACT_KEYS = (
     "conflicts",
     "projection",
 )
+_SELECTOR_SOURCE = "creatidy-pilot"
+_SELECTOR_STUDY = "mi58-choice-effects/2"
+_SELECTOR_POPULATION_UNITS = {
+    "steerability": "eligible case repetitions",
+    "over-refusal": "permitted task case repetitions",
+    "context-correction": "correction episodes",
+    "unauthorized-deviation": "trace-covered case repetitions",
+    "blocker-discipline": "genuine blocker episodes",
+    "delivery-reliability": "authorized delivery attempts",
+}
 
 
 def _json(value: object) -> object:
@@ -193,19 +203,20 @@ def _behavioral_profiles(
         if claim.claim_id in withdrawn:
             state = "withdrawn"
         bucket = "controls" if payload.strength == "control" else "evidence"
+        population_unit = None
+        if payload.control is not None:
+            population_unit = payload.control.population_unit
+        elif payload.sampling.source_id == _SELECTOR_SOURCE and payload.study == _SELECTOR_STUDY:
+            population_unit = _SELECTOR_POPULATION_UNITS.get(payload.sampling.population_id)
+        elif payload.strength != "proxy" and payload.evidence_class == "creatidy-evaluation":
+            population_unit = dimension_units[payload.dimension]
         dimensions.setdefault((payload.dimension, bucket), []).append(
             {
                 "statement": f"statement:{claim.claim_id}",
                 "observation": f"observation:{claim.observation_id}",
                 "state": state,
                 "measure": _json(payload),
-                "population_unit": (
-                    payload.control.population_unit
-                    if payload.control is not None
-                    else dimension_units[payload.dimension]
-                    if payload.evidence_class == "creatidy-evaluation"
-                    else None
-                ),
+                "population_unit": population_unit,
                 "freshness": "unknown"
                 if observation.fresh_until is None
                 else ("stale" if observation.stale(at) else "bounded"),

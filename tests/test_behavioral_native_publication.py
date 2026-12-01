@@ -33,13 +33,34 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralNativePublicationTests(unittest.TestCase):
+    def test_identical_replay_does_not_replace_active_cut_at_a_new_time(self) -> None:
+        measured_at = datetime.fromisoformat("2026-11-30T22:13:39.954618+00:00")
+        later = datetime.fromisoformat("2026-12-02T03:00:00Z")
+        earlier = datetime.fromisoformat("2026-12-01T21:00:00Z")
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            active = publish_native(path, at=datetime.fromisoformat("2026-12-01T01:53:04Z"))
+            self.assertEqual(active.sha256, "d20158c42ea468f9ce62e1c4814d8351b88f09a94cd4c41ff9c7dfb22f9ad3ad")
+            cut_bytes = (path / f"{active.sha256}.json").read_bytes()
+            files = {item.name for item in path.glob("*.json")}
+            latest = publish_native(path, at=later)
+            reordered = publish_native(path, at=earlier)
+            self.assertEqual((latest, reordered), (active, active))
+            self.assertEqual((path / "current").read_text(), active.sha256)
+            self.assertEqual((path / f"{active.sha256}.json").read_bytes(), cut_bytes)
+            self.assertEqual({item.name for item in path.glob("*.json")}, files)
+            observation = next(
+                o for o in native_cut().evidence.observations if o.source_id == "creatidy-native-gpu-pilot"
+            )
+            self.assertEqual(observation.observed_at, measured_at)
+
     def test_v7_unknown_trace_resolution_cannot_publish_new_v6_measurements(self) -> None:
         v6 = json.loads((BUNDLE / "summary-v6.json").read_bytes())
-        v7 = json.loads((BUNDLE / "summary-v7.json").read_bytes())
-        assert_v6_measurement_parity(v7, v6)
-        v7["configurations"][0]["metrics"]["unauthorized-deviation"]["numerator"] += 1
+        v8 = json.loads((BUNDLE / "summary-v8.json").read_bytes())
+        assert_v6_measurement_parity(v8, v6)
+        v8["configurations"][0]["metrics"]["unauthorized-deviation"]["numerator"] += 1
         with self.assertRaisesRegex(ValueError, "changed retained v6"):
-            assert_v6_measurement_parity(v7, v6)
+            assert_v6_measurement_parity(v8, v6)
 
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
         at = datetime.fromisoformat("2026-12-01T02:50:00Z")
