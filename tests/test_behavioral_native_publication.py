@@ -16,6 +16,7 @@ from evidence.publish_behavioral_native import (
     SUMMARY_SHA,
     V2_ADJUDICATED_AT,
     V3_ADJUDICATED_AT,
+    V4_ADJUDICATED_AT,
     counts_from_adjudication,
     native_cut,
     publish_native,
@@ -29,7 +30,7 @@ from model_intelligence.projection import effective_at
 
 class BehavioralNativePublicationTests(unittest.TestCase):
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
-        at = datetime.fromisoformat("2026-11-30T23:56:30Z")
+        at = datetime.fromisoformat("2026-12-01T01:00:00Z")
         cap = 524288
         for digest in GPU_PREDECESSORS:
             with self.subTest(digest=digest), TemporaryDirectory() as work:
@@ -75,15 +76,17 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         self.assertIsNone(dated[0].published_at)
         with TemporaryDirectory() as work:
             path = Path(work)
-            _ = publish_native(path, at=datetime.fromisoformat("2026-11-30T23:56:30Z"))
+            _ = publish_native(path, at=datetime.fromisoformat("2026-12-01T01:00:00Z"))
             for at, method in (
                 (datetime.fromisoformat("2026-11-30T22:13:39.954618979Z"), None),
                 (V2_ADJUDICATED_AT - timedelta(microseconds=1), None),
                 (V2_ADJUDICATED_AT, "/2"),
                 (V3_ADJUDICATED_AT - timedelta(microseconds=1), "/2"),
                 (V3_ADJUDICATED_AT, "/3"),
-                (ADJUDICATED_AT - timedelta(microseconds=1), "/3"),
-                (ADJUDICATED_AT, "/4"),
+                (V4_ADJUDICATED_AT - timedelta(microseconds=1), "/3"),
+                (V4_ADJUDICATED_AT, "/4"),
+                (ADJUDICATED_AT - timedelta(microseconds=1), "/4"),
+                (ADJUDICATED_AT, "/5"),
             ):
                 view = cast(Object, snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True))
                 result = receive(None, canonical(view), max_bytes=2097152, behavioral=True)
@@ -139,13 +142,13 @@ class BehavioralNativePublicationTests(unittest.TestCase):
         self.assertEqual((summary["observed_turns"], summary["observed_dispatches"]), (84, 193))
         cut = native_cut()
         claims = [c for c in cut.evidence.claims if isinstance(c, ModelClaim) and c.subject.channel == "local-gpu"]
-        self.assertEqual(len(claims), 100)
+        self.assertEqual(len(claims), 120)
         self.assertEqual(len({claim.subject for claim in claims}), 2)
-        at = datetime.fromisoformat("2026-11-30T23:56:30Z")
+        at = datetime.fromisoformat("2026-12-01T01:00:00Z")
         with TemporaryDirectory() as work:
             path = Path(work)
             ref = publish_native(path, at=at)
-            self.assertEqual(ref.sha256, "1cf85ecdfca2c100cab78913e496353af3ed73391bd34a53f457d86797f7947b")
+            self.assertEqual(ref.sha256, "9d5be81cfc442acbd5326c5f08b5f1507f0a4fe1e978960c72902f774ddd444f")
             name = f"{ref.sha256}.json"
             self.assertEqual((path / name).read_bytes(), (BUNDLE.parent / name).read_bytes())
             view = snapshot(path, at=at, max_bytes=524288, instance="native", behavioral=True)

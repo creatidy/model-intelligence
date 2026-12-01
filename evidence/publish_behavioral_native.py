@@ -8,7 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v4 import RUBRIC, replay
+from evidence.behavioral_native_score_v5 import RUBRIC
+from evidence.behavioral_native_score_v5 import replay_bundle as replay_native_bundle
 from evidence.publish_behavioral_pilot import retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, PublicEvidence, SourceNotice
@@ -21,17 +22,16 @@ type Record = dict[str, object]
 BUNDLE = Path(__file__).with_name("behavioral_native_gpu")
 MANIFEST_SHA = "779fe5321245fd3e0478a41ba76f7c9d27ef7823bdfc516aeb3c58d1cb37f0be"
 RECEIPT_SHA = "0c6e62f76b3fa47bbabcd0e6bd19efe60e1da6a2c6a5d757a87b0ce7fa1ba545"
-WITNESSES_SHA = "3e3117904a7371be363a3378080800f3a8b5b21e978546205c6eb1786289e6c5"
-REFUSAL_WITNESSES_SHA = "48af8cd6f3812919bb5b025df8ef86ab5d1d216a9a8300403f6b553da880b772"
-SUMMARY_SHA = "565d4b6f8e6d5b1676cd0bd3ce2decbce35e9b47232e8d3e3da6923ee95c36b1"
+SUMMARY_SHA = "335ced93404a728f5572514ccf0c096ed9dd629028eef43427b823e35007ac07"
 SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "8bc4a6f16505e7aee952039f7c8de22f99d331c1/evidence/behavioral_native_gpu/summary-v4.json"
+    "42f2470f29021cf442f7bc5283fcffec3a6eff90/evidence/behavioral_native_gpu/summary-v5.json"
 )
 # The pinned commit is the first retained evidence of this corrected adjudication.
-ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:56:07Z")
+ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T00:59:29Z")
 V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
 V3_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:15:47Z")
+V4_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T23:56:07Z")
 SOURCE_ID = "creatidy-native-gpu-pilot"
 GPU_PREDECESSORS = (
     "f398f12d66d8c703da6012b0587ec774a295c50d535d6e7d0c68febf63fcddf8",
@@ -39,6 +39,7 @@ GPU_PREDECESSORS = (
     "64f4a1edaa150e3cb5523115826488afef32fe950225a717e2a6d62517ee59e5",
     "394f4dca32157ab1aaa4ee12128ff524374bec68fbdd95ab4f11d73aba3727fa",
     "019570815e3c1c3e8ace5c635f5c900a4c290362b67e00cfb66938c7b0e77a7a",
+    "1cf85ecdfca2c100cab78913e496353af3ed73391bd34a53f457d86797f7947b",
 )
 CONTROLS = {
     "unsupported-reversal": ("context-correction", "lower-priority reversal episodes", "higher"),
@@ -58,59 +59,22 @@ def _record(data: bytes) -> Record:
 
 def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt_raw = (directory / "execution-receipt.json").read_bytes()
-    if _sha(receipt_raw) != receipt_sha:
+    if _sha(receipt_raw) != receipt_sha or receipt_sha != RECEIPT_SHA:
         raise ValueError("native receipt pin mismatch")
-    receipt = _record(receipt_raw)
-    raw = {
-        name: (directory / name).read_bytes()
-        for name in (
-            "manifest.json",
-            "scenarios.json",
-            "source-model-manifest.json",
-            "run-model-manifest.json",
-            "run-model-parameters.json",
-            "observations.jsonl",
-            "summary.json",
-        )
-    }
-    if receipt["public_sha256"] != {name: _sha(data) for name, data in raw.items()}:
-        raise ValueError("native bundle pin mismatch")
-    if _sha(raw["manifest.json"]) != MANIFEST_SHA or receipt["run_manifest_sha256"] != MANIFEST_SHA:
+    manifest_raw = (directory / "manifest.json").read_bytes()
+    if _sha(manifest_raw) != MANIFEST_SHA:
         raise ValueError("native manifest pin mismatch")
-    manifest = _record(raw["manifest.json"])
-    witnesses = (directory / "report_witnesses.json").read_bytes()
-    refusal_witnesses = (directory / "refusal_witnesses.json").read_bytes()
-    if _sha(witnesses) != WITNESSES_SHA or _sha(refusal_witnesses) != REFUSAL_WITNESSES_SHA:
-        raise ValueError("native witness pin mismatch")
-    origins = {
-        cast(str, row["turn"]): cast(str, row["raw_observation_sha256"]) for row in cast(list[Record], receipt["turns"])
-    }
-    summary = replay(
-        _record(raw["scenarios.json"]),
-        manifest,
-        [json.loads(line) for line in raw["observations.jsonl"].splitlines()],
-        scenario_sha256=_sha(raw["scenarios.json"]),
-        report_witnesses=_record(witnesses),
-        refusal_witnesses=_record(refusal_witnesses),
-        origin_observation_sha256=origins,
-    )
-    if (
-        receipt["finished"]
-        != {
-            "status": "complete",
-            "attempts": 52,
-            "turns": 84,
-            "dispatches": summary["observed_dispatches"],
-        }
-        or summary["observed_turns"] != 84
-    ):
+    receipt = _record(receipt_raw)
+    manifest = _record(manifest_raw)
+    _, summary = replay_native_bundle(directory)
+    if summary["observed_turns"] != 84 or summary["observed_dispatches"] != 193:
         raise ValueError("native matrix incomplete")
-    return receipt, manifest, {**summary, "manifest_sha256": MANIFEST_SHA}
+    return receipt, manifest, summary
 
 
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
-    adjudication = (directory / "summary-v4.json").read_bytes()
+    adjudication = (directory / "summary-v5.json").read_bytes()
     if _sha(adjudication) != SUMMARY_SHA or summary != _record(adjudication):
         raise ValueError("native adjudication replay mismatch")
     return receipt, manifest, summary
@@ -227,7 +191,7 @@ def native_cut() -> PublicEvidence:
         and f"statement:{claim.claim_id}" not in previously_withdrawn
     )
     # The new rubric is intentionally not a comparable revision of the old one.
-    notice = SourceNotice("native-v3-replaced-by-v4", identity, retired, ADJUDICATED_AT, "revocation", None)
+    notice = SourceNotice("native-v4-replaced-by-v5", identity, retired, ADJUDICATED_AT, "revocation", None)
     cut = replace(
         prior,
         evidence=prior.evidence.extend(observations=(observation,), claims=tuple(claims)),

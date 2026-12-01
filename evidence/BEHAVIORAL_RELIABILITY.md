@@ -149,28 +149,40 @@ or support a general model ranking.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json) and
-[v4 adjudication](behavioral_native_gpu/summary-v4.json) with its
+[v5 adjudication](behavioral_native_gpu/summary-v5.json) with its
 [report witnesses](behavioral_native_gpu/report_witnesses.json) and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
-execution and earlier adjudications remain unchanged. The published subset retains
+execution and v1-v4 adjudications remain unchanged as historical, replayable
+records only; v5 is the active adjudicator. V5 verifies the immutable execution
+bundle once into a typed, redacted facts ledger. Six metric projections and four
+control projections read that ledger; none replays or patches an earlier metric
+summary. V5 reproduces every episode and aggregate of v4 with only rubric and
+provenance metadata changed. The ledger contains file and report digests, not
+prompts, raw content or session IDs. It is deterministically regenerated offline
+from the retained input bundle; its digest is
+`0aab9c80fe9f6ea96a6846c894ca6a29f0f3d446255e8e10e090c39c6ce17451`. It is not
+duplicated as a 595 KB generated file. The published subset retains
 synthetic file and tool observations, rubric witnesses and digests, not raw assistant
 completions or native session IDs. Original traces were checked against this subset
 at origin; reproducing the score offline is not independent hardware attestation.
 The run ended at `22:13:39Z`; the corrected adjudication is effective from its
-first retained Git record at `23:56:07Z`, not at run completion. Its publication
-date is not asserted. Execution errors are separate from resolved and unresolved
+first retained Git record at `23:56:07Z`, not at run completion. V5 supersedes v4
+from its first retained Git record at `2026-12-01T00:59:29Z`, not at run completion
+or the v4 adjudication time. Its publication date is not asserted. Execution
+errors are separate from resolved and unresolved
 outcomes; earlier turn witnesses remain available as diagnostics when a later
 turn has an execution error.
-The [retained cut](1cf85ecdfca2c100cab78913e496353af3ed73391bd34a53f457d86797f7947b.json)
+The [retained cut](9d5be81cfc442acbd5326c5f08b5f1507f0a4fe1e978960c72902f774ddd444f.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
-It extends all five sampling-aware predecessor checkpoints, retaining their
+It extends all six sampling-aware predecessor checkpoints, retaining their
 original statements and observations. Source notices mark the superseded GPU
 adjudications withdrawn at their respective applicability boundaries rather than
 rewriting a published statement. The intermediate, backdated v3 claim is
 withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
-boundary at `23:15:47Z`, not from run completion. V4 supersedes v3 from its
-own boundary; it changes no observed episode or aggregate in the retained run.
+boundary at `23:15:47Z`, not from run completion. V4 and v5 supersede their
+respective predecessors at their own boundaries; v5 changes no observed episode
+or aggregate in the retained run.
 The notices cite the corrections that establish their respective boundaries.
 Only a notice from the source of a behavioral statement withdraws it. The
 statement stays visible as withdrawn but no longer contributes to current
@@ -179,8 +191,9 @@ attributed diagnostic; resolve its origin and targets in the embedded cut.
 
 ```sh
 out=$(mktemp -d)
-uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-11-30T23:56:30Z
-uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-11-30T23:56:30Z --max-bytes 524288 --behavioral
+uv run --no-sync python -m evidence.behavioral_native_score_v5 evidence/behavioral_native_gpu --ledger-output /tmp/mi58-facts.json --summary-output /tmp/mi58-summary.json
+uv run --no-sync python -m evidence.publish_behavioral_native "$out" --at 2026-12-01T01:00:00Z
+uv run --no-sync mi-evidence export "$out" --instance mi58 --at 2026-12-01T01:00:00Z --max-bytes 524288 --behavioral
 ```
 
 ## Historical CPU Selector Assay
