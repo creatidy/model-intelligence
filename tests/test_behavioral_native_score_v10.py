@@ -99,6 +99,11 @@ def replay_stage_turn(
 
 
 class BehavioralNativeFactV10Tests(unittest.TestCase):
+    def test_bundle_is_relative_to_this_checkout(self) -> None:
+        expected = Path(__file__).resolve().parents[1] / "evidence" / "behavioral_native_gpu"
+        self.assertEqual(BUNDLE, expected)
+        self.assertTrue((BUNDLE / "scenarios.json").is_file())
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.ledger, cls.summary = scorer.replay_bundle(BUNDLE)

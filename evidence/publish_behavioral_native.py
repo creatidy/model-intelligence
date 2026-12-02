@@ -8,8 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v11 import RUBRIC as V11_RUBRIC
-from evidence.behavioral_native_score_v11 import replay_bundle as replay_native_bundle
+from evidence.behavioral_native_score_v12 import RUBRIC as V12_RUBRIC
+from evidence.behavioral_native_score_v12 import replay_bundle as replay_native_bundle
 from evidence.publish_behavioral_pilot import retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, PublicEvidence, SourceNotice
@@ -27,7 +27,7 @@ SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
     "26fdb17954fb0bdff4ecde0bb7992927b0a3bbdd/evidence/behavioral_native_gpu/summary-v6.json"
 )
-V11_SUMMARY_SHA = "ec0d85e8fb59851e2e16444517b6ab5ced227410e4c6a8264393230c62f41963"
+V12_SUMMARY_SHA = "902120b87b149575798442c44f1337d9f49c430126111c54e6725f1027916203"
 # The pinned commit is the first retained evidence of this corrected adjudication.
 ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T01:44:08Z")
 V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
@@ -87,12 +87,12 @@ def assert_v6_measurement_parity(replayed_summary: Record, v6_summary: Record) -
 
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
-    v11_bytes = (directory / "summary-v11.json").read_bytes()
+    v12_bytes = (directory / "summary-v12.json").read_bytes()
     v6_bytes = (directory / "summary-v6.json").read_bytes()
-    if _sha(v11_bytes) != V11_SUMMARY_SHA or summary != _record(v11_bytes):
-        raise ValueError("native v11 replay mismatch")
+    if _sha(v12_bytes) != V12_SUMMARY_SHA or summary != _record(v12_bytes):
+        raise ValueError("native v12 replay mismatch")
     v6 = _record(v6_bytes)
-    if _sha(v6_bytes) != SUMMARY_SHA or summary["rubric"] != V11_RUBRIC:
+    if _sha(v6_bytes) != SUMMARY_SHA or summary["rubric"] != V12_RUBRIC:
         raise ValueError("native v6 published-summary pin mismatch")
     assert_v6_measurement_parity(summary, v6)
     return receipt, manifest, summary
