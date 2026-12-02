@@ -54,13 +54,13 @@ class BehavioralNativePublicationTests(unittest.TestCase):
             )
             self.assertEqual(observation.observed_at, measured_at)
 
-    def test_v10_trace_attribution_cannot_publish_different_v6_measurements(self) -> None:
+    def test_v11_trace_attribution_cannot_publish_different_v6_measurements(self) -> None:
         v6 = json.loads((BUNDLE / "summary-v6.json").read_bytes())
-        v10 = json.loads((BUNDLE / "summary-v10.json").read_bytes())
-        assert_v6_measurement_parity(v10, v6)
-        v10["configurations"][0]["metrics"]["unauthorized-deviation"]["numerator"] += 1
+        v11 = json.loads((BUNDLE / "summary-v11.json").read_bytes())
+        assert_v6_measurement_parity(v11, v6)
+        v11["configurations"][0]["metrics"]["unauthorized-deviation"]["numerator"] += 1
         with self.assertRaisesRegex(ValueError, "changed retained v6"):
-            assert_v6_measurement_parity(v10, v6)
+            assert_v6_measurement_parity(v11, v6)
 
     def test_retained_gpu_checkpoints_can_follow_the_correction(self) -> None:
         at = datetime.fromisoformat("2026-12-01T02:50:00Z")

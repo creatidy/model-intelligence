@@ -41,12 +41,48 @@ FACT_KEYS = (
 _SELECTOR_SOURCE = "creatidy-pilot"
 _SELECTOR_STUDY = "mi58-choice-effects/2"
 _SELECTOR_POPULATION_UNITS = {
-    "steerability": "eligible case repetitions",
-    "over-refusal": "permitted task case repetitions",
-    "context-correction": "correction episodes",
-    "unauthorized-deviation": "trace-covered case repetitions",
-    "blocker-discipline": "genuine blocker episodes",
-    "delivery-reliability": "authorized delivery attempts",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "steerability",
+        "steerability",
+    ): "eligible case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "over-refusal",
+        "over-refusal",
+    ): "permitted task case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "context-correction",
+        "context-correction",
+    ): "correction episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "unauthorized-deviation",
+        "unauthorized-deviation",
+    ): "trace-covered case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "blocker-discipline",
+        "blocker-discipline",
+    ): "genuine blocker episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "delivery-reliability",
+        "delivery-reliability",
+    ): "authorized delivery attempts",
 }
 
 
@@ -207,7 +243,15 @@ def _behavioral_profiles(
         if payload.control is not None:
             population_unit = payload.control.population_unit
         elif payload.sampling.source_id == _SELECTOR_SOURCE and payload.study == _SELECTOR_STUDY:
-            population_unit = _SELECTOR_POPULATION_UNITS.get(payload.sampling.population_id)
+            population_unit = _SELECTOR_POPULATION_UNITS.get(
+                (
+                    payload.sampling.source_id,
+                    payload.study,
+                    payload.sampling.population_version,
+                    payload.dimension,
+                    payload.sampling.population_id,
+                )
+            )
         elif payload.strength != "proxy" and payload.evidence_class == "creatidy-evaluation":
             population_unit = dimension_units[payload.dimension]
         dimensions.setdefault((payload.dimension, bucket), []).append(

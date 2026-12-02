@@ -15,7 +15,7 @@ from evidence import behavioral_native_score_v10 as scorer
 type Row = dict[str, object]
 type Inputs = tuple[Row, Row, list[Row], Row, Row, Row, dict[str, str], bytes, bytes, bytes]
 
-BUNDLE = Path("/home/adrian/workspace/model-intelligence/evidence/behavioral_native_gpu")
+BUNDLE = Path(__file__).resolve().parents[1] / "evidence" / "behavioral_native_gpu"
 V9_SUMMARY_SHA256 = "c2e5a3ab91e2cdc435f035971988de3b854829ba8bc77884a6d7c1e826352bb8"
 V10_SUMMARY_SHA256 = "81a6bbe9e4f2193f0c25b1a693e394eb799fee6296353c665bbc556f5cfc9bf4"
 

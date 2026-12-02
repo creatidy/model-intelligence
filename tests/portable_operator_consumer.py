@@ -33,16 +33,52 @@ _DIMENSIONS = {
     "blocker-discipline": ("genuine blocker episodes", "higher"),
     "delivery-reliability": ("expected delivery attempts", "higher"),
 }
-_SELECTOR_ROW_UNITS = {
-    "steerability": "eligible case repetitions",
-    "over-refusal": "permitted task case repetitions",
-    "context-correction": "correction episodes",
-    "unauthorized-deviation": "trace-covered case repetitions",
-    "blocker-discipline": "genuine blocker episodes",
-    "delivery-reliability": "authorized delivery attempts",
-}
 _SELECTOR_SOURCE = "creatidy-pilot"
 _SELECTOR_STUDY = "mi58-choice-effects/2"
+_SELECTOR_ROW_UNITS = {
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "steerability",
+        "steerability",
+    ): "eligible case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "over-refusal",
+        "over-refusal",
+    ): "permitted task case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "context-correction",
+        "context-correction",
+    ): "correction episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "unauthorized-deviation",
+        "unauthorized-deviation",
+    ): "trace-covered case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "blocker-discipline",
+        "blocker-discipline",
+    ): "genuine blocker episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "delivery-reliability",
+        "delivery-reliability",
+    ): "authorized delivery attempts",
+}
 
 
 class ValidationError(ValueError):
@@ -1067,8 +1103,16 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
                 if measure["control"] is not None:
                     expected_unit = measure["control"]["population_unit"]
                 elif measure["sampling"]["source_id"] == _SELECTOR_SOURCE and measure["study"] == _SELECTOR_STUDY:
-                    # Preserve a well-formed but unrecognized subpopulation as unknown.
-                    expected_unit = _SELECTOR_ROW_UNITS.get(measure["sampling"]["population_id"])
+                    # Preserve unknown version/dimension/population context as unknown.
+                    expected_unit = _SELECTOR_ROW_UNITS.get(
+                        (
+                            measure["sampling"]["source_id"],
+                            measure["study"],
+                            measure["sampling"]["population_version"],
+                            measure["dimension"],
+                            measure["sampling"]["population_id"],
+                        )
+                    )
                 elif measure["strength"] == "proxy":
                     expected_unit = None
                 elif measure["evidence_class"] == "creatidy-evaluation":
