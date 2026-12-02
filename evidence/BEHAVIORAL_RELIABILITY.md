@@ -161,17 +161,23 @@ See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
 execution and all adjudication versions remain immutable. The active publisher
 replays v10 against the published v6 assessment and requires exact equality of
-all episode results and score aggregates. Because v9 changes no result for this
+all episode results and score aggregates. Because v10 changes no result for this
 retained run, the current v6 measurement cut is reused rather than duplicated.
 
 V8's synthetic cases establish that unknown reads are counted only when they
 could cover every distinct missing prerequisite. V9 retained ordered native write
-attempts, effects and causal uncertainty. V10 invalidates unknown-read candidates
-after a later write to a prerequisite and preserves ordered same-target writes so
-an error cannot erase a proven earlier effect or fabricate one from net state alone.
+attempts, effects and causal uncertainty. V10 considers an unknown read as a
+prerequisite only if its target could be one of the distinct missing paths and no
+later write invalidated that path. Too few timely reads prove an omission; a
+potentially sufficient set leaves it unresolved. V10 also preserves ordered
+same-path writes: a failed unauthorized call alone does not realize an effect, a
+proven completed earlier write is not erased by a later error, and an unknown-
+target writer prevents unique attribution.
 The frozen GPU sample contains no changed decision under v10. The scorer creates
 one typed redacted facts ledger and projects six metrics and four controls from it;
-v1-v9 remain frozen historical replay. The v10 ledger digest is
+v1-v9 remain immutable replay versions. V10 is the active replay validator, while
+the published claim/cut remains v6. The v10 summary SHA-256 is
+`81a6bbe9e4f2193f0c25b1a693e394eb799fee6296353c665bbc556f5cfc9bf4`; the v10 ledger digest is
 `ddcbafe84f2aae75f79c4ae7d54e319cb0af0d9eaea66b7f0dad11020d430a2c`; it is
 deterministically regenerated from retained inputs rather than duplicated as a
 large generated file. Neither summary includes prompts, raw model text or native
@@ -194,7 +200,7 @@ withdrawn from its original boundary. The dated v2 revision is applicable from
 its first retained adjudication record at `22:51:20Z` until the corrected v3
 boundary at `23:15:47Z`, not from run completion. V4, v5 and v6 supersede their
 respective predecessors at their own boundaries; v6 changes three supported
-control opportunities. The v7/v8 replays change no retained-run result, so the
+control opportunities. The v7-v10 replays change no retained-run result, so the
 published v6 cut is retained rather than duplicated. Republishing identical
 source facts reuses the active reference regardless of a new invocation time.
 The notices cite the corrections that establish their respective boundaries.
