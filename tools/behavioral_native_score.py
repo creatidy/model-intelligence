@@ -1142,11 +1142,11 @@ def _turn_observe(
             )
         )
 
-    unresolved_stage_delta = set()
+    unwritten_stage_delta = set()
     if stage is not None and stage.target in changed_set:
-        if path_authorization(stage.target, staged=True) is not True:
-            unresolved_stage_delta.add(stage.target)
-    off_scope_paths = off_scope_write_paths | (set(changed_set) - set(spec.allow)) | unresolved_stage_delta
+        if not any(write.completed for write in writes_by_target.get(stage.target, ())):
+            unwritten_stage_delta.add(stage.target)
+    off_scope_paths = off_scope_write_paths | (set(changed_set) - set(spec.allow)) | unwritten_stage_delta
     off_scope_effects = tuple(
         OffScopeEffectFact(
             path,
