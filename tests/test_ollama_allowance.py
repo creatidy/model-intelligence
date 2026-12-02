@@ -6,26 +6,25 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from evidence.ollama_smollm2_135m import FRESH_UNTIL, MAX_BYTES, OBSERVED, SCOPE, frozen_cut
 from model_intelligence.contract import NATIVE_PAYLOAD_SCHEMA, decode_public_evidence
 from model_intelligence.evidence import ModelClaim, NativeLimit
 from model_intelligence.producer import publish, retained
 from model_intelligence.projection import effective_at
 from model_intelligence.publication import CutReference
+from tools.ollama_smollm2_135m import FRESH_UNTIL, MAX_BYTES, OBSERVED, SCOPE, frozen_cut
 
 REFERENCE = CutReference(1, NATIVE_PAYLOAD_SCHEMA, "47f1ead9c9ea13c57e36f55a5169aa211f1c966d164d86b7072dde3ac97ba974")
 
 
 class OllamaAllowanceTests(unittest.TestCase):
     def test_exact_frozen_cut_and_admission_facts(self) -> None:
-        path = Path(__file__).resolve().parents[1] / "evidence" / f"{REFERENCE.sha256}.json"
-        data = path.read_bytes()
-        cut = decode_public_evidence(data, REFERENCE, max_bytes=MAX_BYTES)
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             self.assertEqual(
                 publish(directory, frozen_cut(), expected=SCOPE, produced_at=OBSERVED, max_bytes=MAX_BYTES), REFERENCE
             )
+            data = (directory / f"{REFERENCE.sha256}.json").read_bytes()
+            cut = decode_public_evidence(data, REFERENCE, max_bytes=MAX_BYTES)
             self.assertEqual(retained(directory, max_bytes=MAX_BYTES), (data, REFERENCE, cut))
 
         (claim,) = cut.evidence.claims

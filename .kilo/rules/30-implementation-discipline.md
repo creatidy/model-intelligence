@@ -62,6 +62,9 @@
   count CPU runs toward AC3. Deterministic offline replay, ordinary tests that do
   not run a model and immutable historical evidence are unaffected. This policy
   grants no inference authorization by itself.
+- Keep generated evaluation receipts, observations, summaries and publication
+  cuts outside the source checkout. Keep one current replay implementation, not
+  a scorer copy per review round. Use small synthetic fixtures for CI.
 - Commit count is not an acceptance criterion. Use as many small, coherent,
   reviewable commits as needed. Remediation commits are normal. Do not squash,
   amend, force-push, or rewrite published history merely to reduce commit count.
