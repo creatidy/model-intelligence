@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 
+from model_intelligence.behavioral import BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.deltas import evidence_delta
 from model_intelligence.evidence import (
     BaselineClaim,
@@ -35,7 +36,9 @@ from model_intelligence.publication import CutReference, SourceRevision, decode_
 
 PAYLOAD_SCHEMA = "mi.public-evidence-working/1"
 NATIVE_PAYLOAD_SCHEMA = "mi.public-evidence-working/2"
+BEHAVIORAL_PAYLOAD_SCHEMA = "mi.public-evidence-working/3"
 PUBLIC_PAYLOAD_SCHEMAS = frozenset({PAYLOAD_SCHEMA, NATIVE_PAYLOAD_SCHEMA})
+_ALL_SCHEMAS = PUBLIC_PAYLOAD_SCHEMAS | {BEHAVIORAL_PAYLOAD_SCHEMA}
 type _SurfaceCapability = Literal[
     "headless",
     "structured-output",
@@ -199,6 +202,15 @@ class PublicEvidence:
 
     def __post_init__(self) -> None:
         observed = {item.observation_id: item for item in self.evidence.observations}
+        pins = dict(self.revisions)
+        for claim in self.evidence.claims:
+            if isinstance(claim, ModelClaim) and isinstance(claim.payload, BehavioralMeasure):
+                if observed[claim.observation_id].distribution != "public":
+                    raise ValueError("behavioral-observation-not-public")
+                pin = pins.get(claim.observation_id)
+                digest_pin = "sha256:" + claim.payload.source_digest
+                if pin is None or not (pin == "content-" + digest_pin or pin.endswith(";" + digest_pin)):
+                    raise ValueError("behavioral-observation-needs-digest-pin")
         if frozenset(item.source_id for item in observed.values()) != self.applicability.source_ids:
             raise ValueError("incomplete-declared-source-coverage")
         if len(dict(self.revisions)) != len(self.revisions) or set(dict(self.revisions)) != set(observed):
@@ -346,11 +358,11 @@ def _read_subject(value: object, schema: str = PAYLOAD_SCHEMA) -> Model | Plan |
     if extra is None:
         raise ValueError("subject-kind")
     keys = {"kind", "id", "provider", extra}
-    if kind == "model" and schema == NATIVE_PAYLOAD_SCHEMA:
+    if kind == "model" and schema != PAYLOAD_SCHEMA:
         keys |= {"physical_model", "revision", "channel", "interface", "configuration"}
     item = _shape(item, keys)
     args = (_text(item["id"]), _text(item["provider"]), _text(item[extra]))
-    if kind == "model" and schema == NATIVE_PAYLOAD_SCHEMA:
+    if kind == "model" and schema != PAYLOAD_SCHEMA:
         interface = _shape(item["interface"], {"id", "provider", "version"})
         cfg = item["configuration"]
         if cfg is not None and not isinstance(cfg, dict):
@@ -369,11 +381,16 @@ def _read_subject(value: object, schema: str = PAYLOAD_SCHEMA) -> Model | Plan |
 
 
 def _value(
-    value: Money | Capability | Benchmark | SurfaceEvidence | NativeLimit, schema: str = PAYLOAD_SCHEMA
+    value: Money | Capability | Benchmark | SurfaceEvidence | NativeLimit | BehavioralMeasure,
+    schema: str = PAYLOAD_SCHEMA,
 ) -> dict[str, object]:
     match value:
+        case BehavioralMeasure():
+            if schema != BEHAVIORAL_PAYLOAD_SCHEMA:
+                raise ValueError("behavioral-measure-needs-opt-in-grammar")
+            return {**asdict(value), "kind": "behavioral", "value": None if value.value is None else str(value.value)}
         case NativeLimit():
-            if schema != NATIVE_PAYLOAD_SCHEMA:
+            if schema == PAYLOAD_SCHEMA:
                 raise ValueError("limit-needs-native-grammar")
             return {
                 "kind": "native-limit",
@@ -410,14 +427,63 @@ def _value(
             }
 
 
+def _optional_int(value: object) -> int | None:
+    if value is not None and type(value) is not int:
+        raise ValueError("payload-integer")
+    return value
+
+
+def _read_behavioral(raw: dict[str, object]) -> BehavioralMeasure:
+    item = _shape(raw, {"kind"} | {field.name for field in fields(BehavioralMeasure)})
+    sampling = _shape(item["sampling"], {field.name for field in fields(SamplingPopulation)})
+    counts = None
+    if item["counts"] is not None:
+        values = _shape(item["counts"], {field.name for field in fields(Counts)})
+        if any(type(value) is not int for value in values.values()):
+            raise ValueError("payload-behavioral-counts")
+        counts = Counts(**cast(dict[str, int], values))
+    control = None
+    if item["control"] is not None:
+        control_fields = _shape(item["control"], {"population_unit", "direction"})
+        control = ControlContext(_text(control_fields["population_unit"]), _text(control_fields["direction"]))
+    return BehavioralMeasure(
+        _text(item["dimension"]),
+        _text(item["evidence_class"]),
+        _text(item["strength"]),
+        _text(item["study"]),
+        _text(item["population"]),
+        _text(item["method"]),
+        _text(item["evaluator"]),
+        _text(item["native_metric"]),
+        _text(item["unit"]),
+        None if item["value"] is None else _decimal(item["value"]),
+        _text(item["source_digest"]),
+        _optional(item["environment"]),
+        _optional(item["tool_policy"]),
+        _optional_int(item["sample_size"]),
+        _optional_int(item["repetitions"]),
+        counts,
+        _text(item["limitations"]),
+        control,
+        sampling=SamplingPopulation(
+            _text(sampling["source_id"]),
+            _text(sampling["population_id"]),
+            _text(sampling["population_version"]),
+            _text(sampling["sample_id"]),
+        ),
+    )
+
+
 def _read_value(
     value: object, schema: str = PAYLOAD_SCHEMA
-) -> Money | Capability | Benchmark | SurfaceEvidence | NativeLimit:
+) -> Money | Capability | Benchmark | SurfaceEvidence | NativeLimit | BehavioralMeasure:
     if not isinstance(value, dict):
         raise ValueError("value-shape")
     raw = cast(dict[str, object], value)
     match raw.get("kind"):
-        case "native-limit" if schema == NATIVE_PAYLOAD_SCHEMA:
+        case "behavioral" if schema == BEHAVIORAL_PAYLOAD_SCHEMA:
+            return _read_behavioral(raw)
+        case "native-limit" if schema != PAYLOAD_SCHEMA:
             item = _shape(raw, {"kind", "dimension", "meaning", "amount", "unit", "basis", "assertion"})
             assertion = _text(item["assertion"])
             if assertion not in {"advertised", "source-observed", "source-supported", "unknown"}:
@@ -557,7 +623,7 @@ def _read_statement(value: object, schema: str = PAYLOAD_SCHEMA) -> EvidenceClai
     if (
         kind == "model"
         and isinstance(subject, Model)
-        and isinstance(payload, Money | Capability | Benchmark | NativeLimit)
+        and isinstance(payload, Money | Capability | Benchmark | NativeLimit | BehavioralMeasure)
     ):
         return ModelClaim(
             subject, payload, claim_id=common[0], observation_id=common[1], effective_from=common[2], revises=common[3]
@@ -572,8 +638,12 @@ def _read_statement(value: object, schema: str = PAYLOAD_SCHEMA) -> EvidenceClai
 def encode_public_evidence(
     cut: PublicEvidence, *, produced_at: datetime, payload_schema: str = PAYLOAD_SCHEMA
 ) -> tuple[bytes, CutReference]:
-    if payload_schema not in PUBLIC_PAYLOAD_SCHEMAS:
+    if payload_schema not in _ALL_SCHEMAS:
         raise ValueError("unsupported-version")
+    if payload_schema == BEHAVIORAL_PAYLOAD_SCHEMA and any(
+        obs.distribution != "public" for obs in cut.evidence.observations
+    ):
+        raise ValueError("behavioral-cut-requires-public-distribution")
     revisions = dict(cut.revisions)
     payload = {
         "applicability": {
@@ -637,7 +707,7 @@ def encode_public_evidence(
         members=cut.members(),
         sources=tuple(cut.sources()),
     )
-    if decode_public_evidence(data, reference, max_bytes=len(data)) != cut:
+    if decode_public_evidence(data, reference, max_bytes=len(data), supported_payload_schemas=_ALL_SCHEMAS) != cut:
         raise ValueError("public-payload-not-lossless")
     return data, reference
 
@@ -652,7 +722,7 @@ def decode_public_evidence(
     frame = decode_cut(
         data,
         expected,
-        supported_payload_schemas=PUBLIC_PAYLOAD_SCHEMAS & supported_payload_schemas,
+        supported_payload_schemas=_ALL_SCHEMAS & supported_payload_schemas,
         max_bytes=max_bytes,
     )
     root = _shape(
@@ -737,6 +807,10 @@ def decode_public_evidence(
                 _read_window(c["window"]),
             )
         )
+    if frame.reference.payload_schema == BEHAVIORAL_PAYLOAD_SCHEMA and any(
+        obs.distribution != "public" for obs in observations
+    ):
+        raise ValueError("behavioral-cut-requires-public-distribution")
     result = PublicEvidence(
         applicability,
         Evidence(

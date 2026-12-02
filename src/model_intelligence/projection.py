@@ -3,6 +3,7 @@
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 
+from model_intelligence.behavioral import BehavioralMeasure
 from model_intelligence.evidence import (
     BaselineClaim,
     Benchmark,
@@ -44,7 +45,13 @@ class EffectiveView:
     conflicts: tuple[Conflict, ...]
 
 
-def effective_at(evidence: Evidence, at: datetime, *, conditions: frozenset[str] = frozenset()) -> EffectiveView:
+def effective_at(
+    evidence: Evidence,
+    at: datetime,
+    *,
+    conditions: frozenset[str] = frozenset(),
+    withdrawn_behavioral: frozenset[str] = frozenset(),
+) -> EffectiveView:
     at = instant(at)
     # Version replacement is permanent from its explicit boundary. Expiry/conditions
     # control active terms afterward; they must not resurrect older versions.
@@ -61,6 +68,13 @@ def effective_at(evidence: Evidence, at: datetime, *, conditions: frozenset[str]
     all_conflicts: list[Conflict] = []
     groups: dict[tuple[str, ...], list[EvidenceClaim]] = {}
     for claim in versions:
+        # A withdrawal affects current disagreements, not version selection or lineage roots.
+        if (
+            claim.claim_id in withdrawn_behavioral
+            and isinstance(claim, ModelClaim)
+            and isinstance(claim.payload, BehavioralMeasure)
+        ):
+            continue
         groups.setdefault(dimension(claim), []).append(claim)
     # Sibling revisions stay explicit even when their values happen to agree.
     for key, group in sorted(groups.items()):
@@ -80,6 +94,8 @@ def effective_at(evidence: Evidence, at: datetime, *, conditions: frozenset[str]
             payload = claim.payload
             if isinstance(payload, Capability):
                 dimensions = {"supported": payload.supported}
+            elif isinstance(payload, BehavioralMeasure):
+                dimensions = {"value": payload.value, "counts": payload.counts, "sample_size": payload.sample_size}
             elif isinstance(payload, Benchmark):
                 dimensions = {"value": payload.value}
             elif isinstance(payload, Money):

@@ -222,8 +222,9 @@ AGENTS.md's conversational-independence policy, and return the existing structur
 JSON verdict/result.
 Any HEAD/base change invalidates approval and requires a new counted review.
 
-REQUEST_CHANGES: understand/reproduce actionable in-scope findings, remediate with
-appropriate regression evidence, validate, commit normally and push the SAME PR,
+REQUEST_CHANGES: apply finish-pr's blocking threshold and disagreement rules. Fix
+confirmed in-scope blockers with proportionate regression evidence, validate,
+commit normally and push the SAME PR,
 then obtain a new whole-PR review. Never amend, squash, force-push or rewrite history
 to clean the loop. COMMENT consumes a slot and follows finish-pr's diagnosed retry
 or decision/blocker rules and rule 50's environment/authorized reviewer failover.

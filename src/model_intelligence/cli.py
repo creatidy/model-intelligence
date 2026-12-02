@@ -19,6 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--at", required=True, help="Explicit aware ISO evaluation time, not an acquisition cutoff")
     parser.add_argument("--max-bytes", type=int, required=True, help="Operator input-byte policy, not a global limit")
     parser.add_argument("--checkpoint", help="Previous retained cut digest; not an event offset")
+    parser.add_argument(
+        "--behavioral", action="store_true", help="Opt into the behavioral evidence and operator schemas"
+    )
     parser.add_argument("--json", action="store_true", help="Exact canonical full snapshot for every operation")
     args = parser.parse_args(argv)
     try:
@@ -29,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
             at=datetime.fromisoformat(cast(str, args.at)),
             max_bytes=cast(int, args.max_bytes),
             checkpoint=cast(str | None, args.checkpoint),
+            behavioral=bool(args.behavioral),
         )
     except (ValueError, OSError, UnicodeError, OverflowError):
         print("operator-input-or-read-policy-rejected", file=sys.stderr)
@@ -60,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Requested history is unavailable; use a validated full-snapshot resync, not invented replay.")
         if args.operation == "inspect":
             print(canonical(facts["projection"]).decode())
+            if args.behavioral:
+                print(canonical(facts["behavioral_profiles"]).decode())
     return 0
 
 

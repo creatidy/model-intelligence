@@ -14,7 +14,8 @@ from model_intelligence.contract import (
     decode_public_evidence,
     encode_public_evidence,
 )
-from model_intelligence.publication import CutReference, decode_json_object
+from model_intelligence.evidence import instant
+from model_intelligence.publication import CutReference, decode_cut, decode_json_object
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -42,13 +43,15 @@ def record_refresh_status(directory: Path, data: bytes) -> None:
     _write_atomic(directory / "source-status.json", data)
 
 
-def retained(directory: Path, *, max_bytes: int) -> tuple[bytes, CutReference, PublicEvidence] | None:
+def retained(
+    directory: Path, *, max_bytes: int, payload_schema: str = NATIVE_PAYLOAD_SCHEMA
+) -> tuple[bytes, CutReference, PublicEvidence] | None:
     pointer = directory / "current"
     if not pointer.exists():
         return None
     if pointer.stat().st_size != 64:
         raise ValueError("invalid-retained-pointer")
-    reference = CutReference(1, NATIVE_PAYLOAD_SCHEMA, pointer.read_text(encoding="ascii"))
+    reference = CutReference(1, payload_schema, pointer.read_text(encoding="ascii"))
     path = directory / f"{reference.sha256}.json"
     if type(max_bytes) is not int or max_bytes < 1 or path.stat().st_size > max_bytes:
         raise ValueError("retained-size-policy")
@@ -57,22 +60,39 @@ def retained(directory: Path, *, max_bytes: int) -> tuple[bytes, CutReference, P
         data,
         reference,
         decode_public_evidence(
-            data, reference, max_bytes=max_bytes, supported_payload_schemas=frozenset({NATIVE_PAYLOAD_SCHEMA})
+            data, reference, max_bytes=max_bytes, supported_payload_schemas=frozenset({payload_schema})
         ),
     )
 
 
 def publish(
-    directory: Path, cut: PublicEvidence, *, expected: Applicability, produced_at: datetime, max_bytes: int
+    directory: Path,
+    cut: PublicEvidence,
+    *,
+    expected: Applicability,
+    produced_at: datetime,
+    max_bytes: int,
+    payload_schema: str = NATIVE_PAYLOAD_SCHEMA,
 ) -> CutReference:
     """One mutator: validate all source/history inputs before changing active bytes."""
     if cut.applicability != expected:
         raise ValueError("incomplete-or-unexpected-source-scope")
-    previous = retained(directory, max_bytes=max_bytes)
+    produced_at = instant(produced_at)
+    previous = retained(directory, max_bytes=max_bytes, payload_schema=payload_schema)
     if previous is not None:
+        prior_frame = decode_cut(
+            previous[0],
+            previous[1],
+            supported_payload_schemas=frozenset({payload_schema}),
+            max_bytes=max_bytes,
+        )
+        if previous[2] == cut:
+            return previous[1]
+        if produced_at < prior_frame.produced_at:
+            raise ValueError("publication-time-reversal")
         previous[2].check_update(cut)
-    data, reference = encode_public_evidence(cut, produced_at=produced_at, payload_schema=NATIVE_PAYLOAD_SCHEMA)
-    decode_public_evidence(data, reference, max_bytes=max_bytes)
+    data, reference = encode_public_evidence(cut, produced_at=produced_at, payload_schema=payload_schema)
+    decode_public_evidence(data, reference, max_bytes=max_bytes, supported_payload_schemas=frozenset({payload_schema}))
     path = directory / f"{reference.sha256}.json"
     if path.exists():
         if path.stat().st_size != len(data) or path.read_bytes() != data:

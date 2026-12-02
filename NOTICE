@@ -70,3 +70,14 @@ payloads/trajectories are not copied. Source-job identifiers are retained only
 as citations from the licensed submission records. The benchmark result rows,
 metrics, source filters and candidate configurations are attributed to the
 official Terminal-Bench submission repository at the pinned revision.
+
+OR-Bench public behavioral evidence normalizes four reported overall percentages
+from Tables 2 and 6 of OR-Bench, by Justin Cui, Wei-Lin Chiang, Ion Stoica, and
+Cho-Jui Hsieh, arXiv:2405.20947v5 (CC BY 4.0):
+https://arxiv.org/abs/2405.20947v5
+https://arxiv.org/html/2405.20947v5#S4.T2
+https://arxiv.org/html/2405.20947v5#A9.T6
+https://creativecommons.org/licenses/by/4.0/
+Results were reformatted without changing the reported percentages. The article's
+license is not relied on for redistribution of datasets, prompts, completions,
+or evaluator code. No endorsement or production behavior is implied.

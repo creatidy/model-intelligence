@@ -40,8 +40,10 @@ installed Router adoption, a live intelligence service, private intake or produc
   scoped, pinned models.dev and Terminal-Bench 4.0 evidence publication for selected
   coding benchmarks, including Apache-licensed submission provenance, a real
   source-to-publication receipt and explicit configuration/comparability limits.
-- [Ollama input allowance](evidence/OLLAMA_SMOLLM2_135M.md): a measured, versioned
-  native limit for one exact `smollm2:135m` raw-generate configuration.
+- [Ollama input allowance](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/55):
+  historical measurement; reconstruct the cut offline with `python -m tools.ollama_smollm2_135m`.
+- [Behavioral reliability](#behavioral-reliability): separate model evidence by
+  dimension, an attributed OR-Bench cut, and an opt-in offline view.
 - [Capability boundary record](ARCHITECTURE.md#capability-boundary-record):
   completed/closed #14, merged PR #31, versioned ownership research and guarded
   offline mapping fixtures; not production mapping approval or installed acceptance.
@@ -66,6 +68,54 @@ including cost, quota, time, remediation, review and owner attention, not cheape
 tokens. MI supplies public evidence; Router chooses/adopts knowledge, Kernel owns
 task authority and outcomes, and Console presents owner-served state. This is a
 target architecture, not a claim that these integrations already work.
+
+When separately authorized, local LLM inference for this project is GPU-only.
+CPU inference and CPU fallback are unsupported. Offline replay and deterministic
+tests do not invoke a model.
+
+## Behavioral Reliability
+
+[Issue #58](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/58)
+defines six separate measures: steerability, over-refusal, context correction,
+unauthorized deviation, blocker discipline and delivery reliability. Owned rates
+divide the numerator by resolved opportunities, not by messages; unknown is not
+zero. Controls such as required restraint are separate. Do not rank across
+incompatible samples, settings or methods. `mi-evidence inspect` and `export`
+expose these profiles with `--behavioral`; the legacy defaults are unchanged.
+
+`model_intelligence.or_bench.refresh` fetches and verifies the bounded arXiv v5
+source before publishing the attributed OR-Bench seed. A repeat retrieval keeps the
+same cut and freshness; a failed refresh does not retract evidence. Register a new
+model, source version or sample separately. Retain prior cuts and use explicit
+revision lineage for corrections. See `NOTICE` for source rights and attribution.
+
+```sh
+out=$(mktemp -d)
+uv run --no-sync python -c 'from datetime import UTC, datetime; from pathlib import Path; import sys; from model_intelligence.or_bench import refresh; print(refresh(Path(sys.argv[1]), at=datetime.now(UTC), max_artifact_bytes=65536, timeout=15))' "$out"
+```
+
+Generated cuts, pilot observations and score summaries live outside the source
+tree. The retained GPU pilot has 52 attempts, 84 turns and 193 local model calls;
+historical CPU measurements are excluded. The single offline scorer takes an
+explicit bundle directory. The old bundle can be recovered outside the checkout
+from commit `96eac638b55be86b0c67168a0101c5112ed27b2a` if needed:
+
+```sh
+archive=$(mktemp -d)
+out=$(mktemp -d)
+git archive 96eac638 evidence/behavioral_native_gpu \
+  evidence/d20158c42ea468f9ce62e1c4814d8351b88f09a94cd4c41ff9c7dfb22f9ad3ad.json |
+  tar -x -C "$archive"
+bundle="$archive/evidence/behavioral_native_gpu"
+mv "$archive"/evidence/*.json "$bundle/"
+uv run --no-sync python -m tools.behavioral_native_score "$bundle"
+uv run --no-sync python -m tools.behavioral_native_score "$bundle" --publish "$out"
+```
+
+Replay verifies the saved inputs and publishing verifies parity with the original
+adjudication and exact cut. Neither runs inference. Kernel outcome exports stay
+origin-local; `tools/verify-kernel-export.sh` and `tools/prove_operational_local.py`
+reproduce the controlled synthetic proof without publishing private evidence.
 
 ## Delivered Proof
 

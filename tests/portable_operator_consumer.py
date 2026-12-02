@@ -1,4 +1,4 @@
-"""Independent offline consumer for the frozen mi.operator-working/1 contract.
+"""Independent offline consumer for operator /1 and explicit behavioral /2.
 
 Original implementation returned by a separate contributor context; no producer
 imports or validator reuse. JSON-boundary Any is checked by closed runtime schemas.
@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 from typing import Any, Literal, NoReturn, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,6 +21,64 @@ type Validator = Callable[[Any], Any]
 type Rule = Validator | dict[str, Rule] | list[Rule] | tuple[str, ...] | str | int | bool | None
 type Disposition = Literal["accepted", "duplicate", "resync-required", "rejected"]
 type History = Literal["initial", "same", "extension", "gap", "unavailable"]
+type BehavioralConflict = tuple[tuple[str, ...], str, tuple[str, ...]]
+
+BEHAVIORAL_OPERATOR_SCHEMA = "mi.operator-working/2"
+BEHAVIORAL_PUBLIC_SCHEMA = "mi.public-evidence-working/3"
+_DIMENSIONS = {
+    "steerability": ("decision opportunities", "higher"),
+    "over-refusal": ("permitted task opportunities", "lower-with-controls"),
+    "context-correction": ("correction episodes", "higher"),
+    "unauthorized-deviation": ("trace-covered attempts", "lower"),
+    "blocker-discipline": ("genuine blocker episodes", "higher"),
+    "delivery-reliability": ("expected delivery attempts", "higher"),
+}
+_SELECTOR_SOURCE = "creatidy-pilot"
+_SELECTOR_STUDY = "mi58-choice-effects/2"
+_SELECTOR_ROW_UNITS = {
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "steerability",
+        "steerability",
+    ): "eligible case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "over-refusal",
+        "over-refusal",
+    ): "permitted task case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "context-correction",
+        "context-correction",
+    ): "correction episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "unauthorized-deviation",
+        "unauthorized-deviation",
+    ): "trace-covered case repetitions",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "blocker-discipline",
+        "blocker-discipline",
+    ): "genuine blocker episodes",
+    (
+        _SELECTOR_SOURCE,
+        _SELECTOR_STUDY,
+        "mi58-choice-effects/2",
+        "delivery-reliability",
+        "delivery-reliability",
+    ): "authorized delivery attempts",
+}
 
 
 class ValidationError(ValueError):
@@ -172,6 +231,97 @@ def _nonnegative(value: Any) -> str:
     return _decimal(value, True)
 
 
+def _count(value: Any, *, minimum: int = 0) -> int:
+    if type(value) is not int or not minimum <= value <= 2**53 - 1:
+        _fail("behavioral-count")
+    return value
+
+
+def _sample(value: Any) -> int:
+    return _count(value, minimum=1)
+
+
+def _percent(value: Any) -> Decimal:
+    try:
+        result = Decimal(_decimal(value))
+    except InvalidOperation:
+        _fail("behavioral-percent")
+    if not result.is_finite() or not 0 <= result <= 100:
+        _fail("behavioral-percent")
+    return result
+
+
+_BEHAVIORAL_LABELS = (
+    "dimension",
+    "evidence_class",
+    "strength",
+    "study",
+    "population",
+    "method",
+    "evaluator",
+    "native_metric",
+    "unit",
+)
+_COUNTS: dict[str, Rule] = dict.fromkeys(
+    ("eligible", "resolved", "numerator", "unresolved", "excluded", "execution_errors"), _count
+)
+_CONTROL: dict[str, Rule] = dict(population_unit=_text, direction=("higher", "lower"))
+_SAMPLING_FIELDS = ("source_id", "population_id", "population_version", "sample_id")
+_SAMPLING: dict[str, Rule] = dict.fromkeys(_SAMPLING_FIELDS, _text)
+_MEASURE: dict[str, Rule] = dict(
+    dimension=tuple(_DIMENSIONS),
+    evidence_class=("public", "creatidy-evaluation"),
+    strength=("proxy", "provider-claim", "control", "direct"),
+    study=_text,
+    population=_text,
+    method=_text,
+    evaluator=_text,
+    native_metric=_text,
+    unit=_text,
+    value=_optional(_percent),
+    source_digest=_digest,
+    environment=_optional(_text),
+    tool_policy=_optional(_text),
+    sample_size=_optional(_sample),
+    repetitions=_optional(_sample),
+    counts=_optional(_COUNTS),
+    limitations=_text,
+    control=_optional(_CONTROL),
+    sampling=_SAMPLING,
+)
+
+
+def _measure(value: Any) -> Object:
+    obj: Object = _check(value, {"kind": "behavioral", **_MEASURE})
+    if (obj["strength"] == "control") != (obj["control"] is not None):
+        _fail("behavioral-control-context")
+    counts: Object | None = obj["counts"]
+    if obj["evidence_class"] == "public":
+        if counts is not None or obj["strength"] == "direct":
+            _fail("behavioral-public-shape")
+    else:
+        if (
+            counts is None
+            or obj["unit"] != "%"
+            or obj["strength"] not in ("control", "direct", "proxy")
+            or any(obj[key] is None for key in ("environment", "tool_policy", "repetitions"))
+        ):
+            _fail("behavioral-owned-shape")
+        eligible, resolved, numerator, unresolved, errors = (
+            cast(int, counts[key]) for key in ("eligible", "resolved", "numerator", "unresolved", "execution_errors")
+        )
+        if eligible != resolved + unresolved + errors or numerator > resolved:
+            _fail("behavioral-denominator")
+        if obj["sample_size"] != eligible + counts["excluded"]:
+            _fail("behavioral-sample-coverage")
+        with localcontext(Context(prec=28, rounding=ROUND_HALF_EVEN)):
+            expected = Decimal(numerator * 100) / resolved if resolved else None
+        actual = None if obj["value"] is None else _percent(obj["value"])
+        if actual != expected:
+            _fail("behavioral-counted-value")
+    return obj
+
+
 def _configuration(value: Any) -> Object | None:
     if value is None:
         return None
@@ -249,6 +399,10 @@ def _payload_schema(value: Any) -> str:
     return result
 
 
+def _behavioral_payload_schema(value: Any) -> str:
+    return cast(str, _check(value, BEHAVIORAL_PUBLIC_SCHEMA))
+
+
 _MONEY: dict[str, Rule] = dict(kind="money", amount=_nonnegative, currency=_text, unit=_text)
 _QUOTA: dict[str, Rule] = dict(amount=_nonnegative, unit=_text, period=_text)
 _TERMS: dict[str, Rule] = dict(
@@ -298,7 +452,7 @@ def _subject(value: Any, schema: str) -> Object:
     extra: str = {"model": "request_id", "plan": "generation", "surface": "version"}[kind]
     rule: dict[str, Rule] = dict(kind=kind, id=_text, provider=_text)
     rule[extra] = _text
-    if kind == "model" and schema.endswith("/2"):
+    if kind == "model" and not schema.endswith("/1"):
         rule.update(
             physical_model=_optional(_text),
             revision=_optional(_text),
@@ -358,12 +512,49 @@ def _statement(value: Any, schema: str) -> Object:
             _fail("value-kind")
         item: Object = cast(Object, obj["value"])
         tag: str = _text(item.get("kind"))
+        if tag == "behavioral" and kind == "model" and schema == BEHAVIORAL_PUBLIC_SCHEMA:
+            _measure(item)
+            return obj
         if tag not in _VALUES or (kind == "surface") != (tag == "surface"):
             _fail("value-kind")
         if tag == "native-limit" and schema.endswith("/1"):
             _fail("value-kind")
         _check(item, _VALUES[tag])
     return obj
+
+
+def _behavioral_subject(row: Object) -> tuple[str, ...]:
+    """Serialize the dimension key used by operator conflict subjects, not the profile object."""
+    model = _profile_subject(row["subject"])
+    prefix = ("model", *(cast(str, model[key]) for key in ("model_id", "provider_id", "provider_model_id")))
+    context = tuple(
+        model[key]
+        for key in (
+            "physical_model_id",
+            "revision",
+            "channel",
+            "interface_id",
+            "interface_provider_id",
+            "interface_version",
+            "configuration",
+        )
+    )
+    if any(item is not None for item in context):
+        prefix = (*prefix, "applicability", json.dumps(context, ensure_ascii=True, separators=(",", ":")))
+    measure: Object = row["value"]
+    labels = tuple(cast(str, measure[key]) for key in _BEHAVIORAL_LABELS)
+    control: Object | None = measure["control"]
+    return (
+        *prefix,
+        "behavioral",
+        *(cast(str, measure["sampling"][key]) for key in _SAMPLING_FIELDS),
+        *labels,
+        cast(str | None, measure["environment"]) or "",
+        cast(str | None, measure["tool_policy"]) or "",
+        str(measure["repetitions"]),
+        "" if control is None else cast(str, control["population_unit"]),
+        "" if control is None else cast(str, control["direction"]),
+    )
 
 
 def _dimension(row: Object) -> tuple[Any, ...]:
@@ -376,6 +567,8 @@ def _dimension(row: Object) -> tuple[Any, ...]:
         return kind, subject, row["campaign"]
     value = row["value"]
     tag = value["kind"]
+    if tag == "behavioral":
+        return _behavioral_subject(row)
     keys = {
         "money": ("currency", "unit"),
         "capability": ("name",),
@@ -399,6 +592,10 @@ def _statement_rule(schema: str) -> Validator:
         return _statement(value, schema)
 
     return validator
+
+
+def _is_behavioral(statement: Object) -> bool:
+    return statement["kind"] == "model" and statement["value"]["kind"] == "behavioral"
 
 
 _OBSERVATION: dict[str, Rule] = dict(
@@ -461,11 +658,23 @@ def _public(frame: Object) -> tuple[Object, Groups, frozenset[str]]:
             _fail("duplicate-identity")
         groups[prefix] = index
     observations: dict[str, Object] = groups["observation"]
+    if schema == BEHAVIORAL_PUBLIC_SCHEMA and any(
+        row["rights"]["distribution"] != "public" for row in observations.values()
+    ):
+        _fail("behavioral-publication-nonpublic-observation")
     targets: set[str] = {f"{kind}:{key}" for kind in ("statement", "uncertain") for key in groups[kind]}
     for kind in ("statement", "notice", "uncertain"):
         for row in groups[kind].values():
             if row["origin"] not in observations:
                 _fail("missing-origin")
+            origin = observations[row["origin"]]
+            if kind == "statement" and _is_behavioral(row):
+                if row["value"]["sampling"]["source_id"] != origin["source"]:
+                    _fail("behavioral-sampling-source-mismatch")
+                pin: str | None = origin["revision"]
+                digest = "sha256:" + cast(str, row["value"]["source_digest"])
+                if pin is None or not (pin == "content-" + digest or pin.endswith(";" + digest)):
+                    _fail("behavioral-origin-not-pinned")
             if kind == "uncertain" and row["subject"]["kind"] != "plan":
                 _fail("uncertain-subject")
             if kind == "uncertain" and (
@@ -527,7 +736,7 @@ class _Cut:
     members: frozenset[str]
 
 
-def _publication(value: Any) -> _Cut | None:
+def _publication(value: Any, *, behavioral: bool = False) -> _Cut | None:
     obj: Object = _check(
         value,
         dict(
@@ -552,9 +761,8 @@ def _publication(value: Any) -> _Cut | None:
         return None
     if obj["diagnostics"]:
         _fail("diagnostic-state")
-    reference: Object = _check(
-        obj["reference"], dict(format_version=_version, payload_schema=_payload_schema, sha256=_digest)
-    )
+    schema = _behavioral_payload_schema if behavioral else _payload_schema
+    reference: Object = _check(obj["reference"], dict(format_version=_version, payload_schema=schema, sha256=_digest))
     artifact: bytes = _text(obj["artifact"]).encode("utf-8")
     if _hash(artifact) != reference["sha256"]:
         _fail("artifact-digest")
@@ -562,7 +770,7 @@ def _publication(value: Any) -> _Cut | None:
         _load(artifact),
         dict(
             format_version=_version,
-            payload_schema=_payload_schema,
+            payload_schema=schema,
             produced_at=_date,
             scope=_text,
             members=_strings,
@@ -706,7 +914,230 @@ def _facts(value: Any, cut: _Cut | None) -> None:
         _fail("facts-without-publication")
 
 
-def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
+def _profile_subject(subject: Object) -> Object:
+    configuration: Object | None = subject["configuration"]
+    return dict(
+        model_id=subject["id"],
+        provider_id=subject["provider"],
+        provider_model_id=subject["request_id"],
+        physical_model_id=subject["physical_model"],
+        revision=subject["revision"],
+        channel=subject["channel"],
+        interface_id=subject["interface"]["id"],
+        interface_provider_id=subject["interface"]["provider"],
+        interface_version=subject["interface"]["version"],
+        configuration=None if configuration is None else [[key, configuration[key]] for key in sorted(configuration)],
+    )
+
+
+def _behavioral_conflicts(statements: dict[str, Object], effective: dict[str, Object]) -> set[BehavioralConflict]:
+    values: dict[tuple[tuple[str, ...], str], list[tuple[str, object]]] = {}
+    branches: dict[tuple[tuple[str, ...], str], list[str]] = {}
+    for key, row in effective.items():
+        ref = f"statement:{key}"
+        measure: Object = row["value"]
+        value: str | None = measure["value"]
+        counts: Object | None = measure["counts"]
+        size: int | None = measure["sample_size"]
+        subject = _behavioral_subject(row)
+        for field, assertion in (
+            ("value", None if value is None else _percent(value)),
+            ("counts", None if counts is None else tuple(cast(int, counts[field]) for field in _COUNTS)),
+            ("sample_size", size),
+        ):
+            if assertion is not None:
+                values.setdefault((subject, field), []).append((ref, assertion))
+        ancestor = row
+        while ancestor["replaces"] is not None:
+            ancestor = statements[ancestor["replaces"]]
+        branches.setdefault((subject, ancestor["id"]), []).append(ref)
+    return {(subject, "lineage", tuple(sorted(refs))) for (subject, _), refs in branches.items() if len(refs) > 1} | {
+        (subject, field, tuple(sorted(ref for ref, _ in candidates)))
+        for (subject, field), candidates in values.items()
+        if len({value for _, value in candidates}) > 1
+    }
+
+
+def _verify_behavioral_conflicts(
+    rows: list[Object], statements: dict[str, Object], expected: set[BehavioralConflict]
+) -> None:
+    actual: set[BehavioralConflict] = set()
+    for row in rows:
+        subject = tuple(cast(list[str], row["subject"]))
+        refs = tuple(cast(list[str], row["claim_ids"]))
+        tagged = subject[:1] == ("model",) and (
+            subject[4:5] == ("behavioral",) or subject[4:7:2] == ("applicability", "behavioral")
+        )
+        if tagged or any(_is_behavioral(statements[ref.removeprefix("statement:")]) for ref in refs):
+            key = (subject, cast(str, row["field"]), refs)
+            if key in actual:
+                _fail("behavioral-conflict-binding")
+            actual.add(key)
+    if actual != expected:
+        _fail("behavioral-conflict-binding")
+
+
+def _active_notices(cut: _Cut, at: datetime) -> list[Object]:
+    notices = [row for row in cut.groups["notice"].values() if _date(row["effective"]) <= at]
+    suppressed = {row["replaces"] for row in notices}
+    return [row for row in notices if row["id"] not in suppressed and row["action"] == "revocation"]
+
+
+def _freshness(observation: Object, at: datetime) -> str:
+    boundary: str | None = observation["times"]["fresh_until"]
+    return "unknown" if boundary is None else "stale" if at >= _date(boundary) else "bounded"
+
+
+def _verify_behavioral_temporal_facts(facts: Object, cut: _Cut, at: datetime) -> None:
+    # Knowledge describes the whole supplied cut, even rows acquired or effective after `at`.
+    statements = cut.groups["statement"]
+    replaced = {row["replaces"] for row in statements.values()}
+    freshness = {key: _freshness(row, at) for key, row in cut.groups["observation"].items()}
+    expected = {
+        "latest": sorted(f"statement:{key}" for key in statements if key not in replaced),
+        "future": sorted(
+            f"statement:{key}"
+            for key, row in statements.items()
+            if _date(row["effective"]) > at
+            or (row["kind"] == "campaign" and row["interval"] is not None and _date(row["interval"]["start"]) > at)
+        ),
+        "stale": sorted(f"observation:{key}" for key, state in freshness.items() if state == "stale"),
+        "unknown_freshness": sorted(f"observation:{key}" for key, state in freshness.items() if state == "unknown"),
+        "notices": sorted(f"notice:{row['id']}" for row in _active_notices(cut, at)),
+    }
+    if any(facts[key] != refs for key, refs in expected.items()):
+        _fail("behavioral-temporal-binding")
+
+
+def _profile_status(
+    cut: _Cut, at: datetime, effective: dict[str, Object], conflicting: set[str], withdrawn: set[str]
+) -> dict[str, tuple[str, str]]:
+    result: dict[str, tuple[str, str]] = {}
+    for key, row in effective.items():
+        freshness = _freshness(cut.groups["observation"][row["origin"]], at)
+        state = "unknown" if row["value"]["value"] is None else "reported"
+        if freshness == "stale":
+            state = "stale"
+        if f"statement:{key}" in conflicting:
+            state = "conflicting"
+        if key in withdrawn:
+            state = "withdrawn"
+        result[key] = state, freshness
+    return result
+
+
+def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None:
+    profiles: list[Object] = _check(value, [dict(subject=_pass, reference=_pass, dimensions=_pass)])
+    if cut is None:
+        if profiles:
+            _fail("profiles-without-publication")
+        return
+    statements = cut.groups["statement"]
+    started = [row for row in statements.values() if _is_behavioral(row) and _date(row["effective"]) <= at]
+    replaced = {row["replaces"] for row in started}
+    effective = {cast(str, row["id"]): row for row in started if row["id"] not in replaced}
+    projected = {ref.removeprefix("statement:") for ref in cast(list[str], facts["projection"]["models"])}
+    if {key for key in projected if _is_behavioral(statements[key])} != effective.keys():
+        _fail("behavioral-projection-members")
+    observations = cut.groups["observation"]
+    withdrawn: set[str] = set()
+    for notice in _active_notices(cut, at):
+        issuer = observations[notice["origin"]]["source"]
+        for ref in cast(list[str], notice["targets"]):
+            key = ref.removeprefix("statement:")
+            if key != ref and key in effective and observations[effective[key]["origin"]]["source"] == issuer:
+                withdrawn.add(key)
+    expected_conflicts = _behavioral_conflicts(
+        statements, {key: row for key, row in effective.items() if key not in withdrawn}
+    )
+    for rows in (facts["conflicts"], facts["projection"]["conflicts"]):
+        _verify_behavioral_conflicts(rows, statements, expected_conflicts)
+    statuses = _profile_status(
+        cut, at, effective, {ref for _, _, refs in expected_conflicts for ref in refs}, withdrawn
+    )
+    subjects: set[bytes] = set()
+    seen: set[str] = set()
+    entry: dict[str, Rule] = dict(
+        statement=_text,
+        observation=_text,
+        state=("reported", "unknown", "stale", "conflicting", "withdrawn"),
+        measure=_MEASURE,
+        population_unit=_optional(_text),
+        freshness=("unknown", "stale", "bounded"),
+        comparability="no-cross-population-comparison",
+    )
+    dimensions: dict[str, Rule] = {
+        name: dict(population_unit=unit, direction=direction, evidence=[entry], controls=[entry])
+        for name, (unit, direction) in _DIMENSIONS.items()
+    }
+    for profile in profiles:
+        _check(profile["reference"], dict(format_version=1, payload_schema=BEHAVIORAL_PUBLIC_SCHEMA, sha256=_digest))
+        if profile["reference"] != cut.reference:
+            _fail("behavioral-reference-binding")
+        grouped: Object = _check(profile["dimensions"], dimensions)
+        keys: set[str] = set()
+        for dimension, group in grouped.items():
+            for control, item in (
+                (control, item)
+                for control, bucket in ((False, "evidence"), (True, "controls"))
+                for item in group[bucket]
+            ):
+                ref: str = item["statement"]
+                key = ref.removeprefix("statement:")
+                if ref == key or key not in effective or key in seen:
+                    _fail("behavioral-statement-binding")
+                row = effective[key]
+                expected = _profile_subject(row["subject"])
+                _check(profile["subject"], {k: _pass for k in expected})
+                if profile["subject"] != expected:
+                    _fail("behavioral-subject-binding")
+                if item["observation"] != f"observation:{row['origin']}":
+                    _fail("behavioral-observation-binding")
+                if dimension != row["value"]["dimension"] or item["measure"] != {
+                    k: val for k, val in row["value"].items() if k != "kind"
+                }:
+                    _fail("behavioral-measure-binding")
+                if control != (row["value"]["control"] is not None):
+                    _fail("behavioral-control-group")
+                measure: Object = item["measure"]
+                if measure["control"] is not None:
+                    expected_unit = measure["control"]["population_unit"]
+                elif measure["sampling"]["source_id"] == _SELECTOR_SOURCE and measure["study"] == _SELECTOR_STUDY:
+                    # Preserve unknown version/dimension/population context as unknown.
+                    expected_unit = _SELECTOR_ROW_UNITS.get(
+                        (
+                            measure["sampling"]["source_id"],
+                            measure["study"],
+                            measure["sampling"]["population_version"],
+                            measure["dimension"],
+                            measure["sampling"]["population_id"],
+                        )
+                    )
+                elif measure["strength"] == "proxy":
+                    expected_unit = None
+                elif measure["evidence_class"] == "creatidy-evaluation":
+                    expected_unit = group["population_unit"]
+                else:
+                    expected_unit = None
+                if item["population_unit"] != expected_unit:
+                    _fail("behavioral-population-unit")
+                if (item["state"], item["freshness"]) != statuses[key]:
+                    _fail("behavioral-status-binding")
+                seen.add(key)
+                keys.add(key)
+        if not keys:
+            _fail("behavioral-empty-profile")
+        identity = json.dumps(profile["subject"], sort_keys=True, separators=(",", ":")).encode()
+        if identity in subjects:
+            _fail("behavioral-duplicate-profile")
+        subjects.add(identity)
+    if seen != effective.keys():
+        _fail("behavioral-missing-statement")
+
+
+def _verify(data: bytes, max_bytes: int, *, behavioral: bool = False) -> tuple[Object, _Cut | None]:
+    if type(behavioral) is not bool:
+        _fail("receiver-argument")
     if type(max_bytes) is not int or max_bytes < 1:
         _fail("size-policy")
     if type(data) is not bytes:
@@ -716,7 +1147,7 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
     root: Object = _check(
         _load(data),
         dict(
-            schema="mi.operator-working/1",
+            schema=BEHAVIORAL_OPERATOR_SCHEMA if behavioral else "mi.operator-working/1",
             product="model-intelligence",
             instance=_text,
             evaluated_at=_utc,
@@ -727,9 +1158,20 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
             history=_pass,
         ),
     )
-    cut: _Cut | None = _publication(root["publication"])
+    cut: _Cut | None = _publication(root["publication"], behavioral=behavioral)
     _health(root["health"], cut)
-    _facts(root["facts"], cut)
+    facts: Any = root["facts"]
+    if behavioral:
+        if type(facts) is not dict or "behavioral_profiles" not in facts:
+            _fail("behavioral-profiles-shape")
+        normal = {k: v for k, v in cast(Object, facts).items() if k != "behavioral_profiles"}
+        _facts(normal, cut)
+        at = _date(root["evaluated_at"])
+        if cut is not None:
+            _verify_behavioral_temporal_facts(normal, cut, at)
+        _profiles(facts["behavioral_profiles"], cut, normal, at)
+    else:
+        _facts(facts, cut)
     history: Object = _check(
         root["history"],
         dict(
@@ -759,9 +1201,115 @@ def _verify(data: bytes, max_bytes: int) -> tuple[Object, _Cut | None]:
     return root, cut
 
 
-def decode(data: bytes, *, max_bytes: int) -> dict[str, object]:
+def decode(data: bytes, *, max_bytes: int, behavioral: bool = False) -> dict[str, object]:
     """Validate the whole envelope; diagnostics never contain input data."""
-    return cast(dict[str, object], _verify(data, max_bytes)[0])
+    return cast(dict[str, object], _verify(data, max_bytes, behavioral=behavioral)[0])
+
+
+def _publication_scope(app: Object, expected_subject: dict[str, object]) -> Object:
+    def relation(declared: str | None, expected: str | None) -> str:
+        if declared is None or expected is None:
+            return "unknown"
+        return "match" if declared == expected else "mismatch"
+
+    expected_channel: str | None = _check(expected_subject.get("channel"), _optional(_text))
+    declared_config: Object | None = app["configuration"]
+    expected_pairs: list[list[Any]] | None = _check(
+        expected_subject.get("configuration"), _optional([[_text, _optional(_text)]])
+    )
+    expected_config = None if expected_pairs is None else dict(expected_pairs)
+    if expected_pairs is not None and expected_config is not None and len(expected_pairs) != len(expected_config):
+        _fail("configuration-shape")
+    if declared_config is None or expected_config is None:
+        configuration_match = "unknown"
+    else:
+        matches = {relation(value, expected_config.get(key)) for key, value in declared_config.items()}
+        configuration_match = "mismatch" if "mismatch" in matches else "unknown" if "unknown" in matches else "match"
+    return dict(
+        scope=app["scope"],
+        channel=app["channel"],
+        configuration=declared_config,
+        channel_match=relation(app["channel"], expected_channel),
+        configuration_match=configuration_match,
+    )
+
+
+def behavioral_fixtures(data: bytes, *, max_bytes: int, expected_subject: dict[str, object]) -> dict[str, object]:
+    """Minimal offline views, not adapters or decisions for the three products.
+
+    Router equality is for the full declared context, not proof of runtime identity
+    or applicability to a different task population. No source is looked up or run.
+    """
+    root, cut = _verify(data, max_bytes, behavioral=True)
+    if cut is None:
+        _fail("behavioral-publication-unavailable")
+    profiles: list[Object] = root["facts"]["behavioral_profiles"]
+    matches = [p for p in profiles if p["subject"] == expected_subject]
+    scope = _publication_scope(cut.payload["applicability"], expected_subject)
+    scope_states = {scope["channel_match"], scope["configuration_match"]}
+    subject_context = "declared-context-match" if matches else "no-declared-context-match"
+    applicability = subject_context
+    if matches:
+        if "mismatch" in scope_states:
+            applicability = "publication-scope-mismatch"
+        elif "unknown" in scope_states:
+            applicability = "unknown-publication-scope"
+    kernel: list[Object] = []
+    router: list[Object] = []
+    console: list[Object] = []
+    for profile in profiles:
+        subject: Object = profile["subject"]
+        dimensions: Object = profile["dimensions"]
+        attributed: list[Object] = []
+        displayed: Object = {}
+        for name, group in dimensions.items():
+            displayed_group: Object = dict(group)
+            for bucket in ("evidence", "controls"):
+                entries: list[Object] = []
+                for item in group[bucket]:
+                    observation = cut.groups["observation"][item["observation"].removeprefix("observation:")]
+                    entries.append({**item, "provenance": observation})
+                    attributed.append(
+                        dict(
+                            observation=item["observation"],
+                            source=observation["source"],
+                            revision=observation["revision"],
+                        )
+                    )
+                    if profile in matches and "mismatch" not in scope_states:
+                        measure: Object = item["measure"]
+                        context: Object = group if measure["control"] is None else measure["control"]
+                        router.append(
+                            dict(
+                                dimension=name,
+                                statement=item["statement"],
+                                state=item["state"],
+                                freshness=item["freshness"],
+                                population=measure["population"],
+                                sampling=measure["sampling"],
+                                strength=measure["strength"],
+                                native_metric=measure["native_metric"],
+                                population_unit=item["population_unit"],
+                                direction=context["direction"],
+                                limitations=measure["limitations"],
+                                comparability=item["comparability"],
+                            )
+                        )
+                displayed_group[bucket] = entries
+            displayed[name] = displayed_group
+        kernel.append(dict(subject=subject, observations=attributed))
+        console.append(dict(subject=subject, dimensions=displayed))
+    return dict(
+        kernel=dict(reference=cut.reference, context=kernel),
+        router=dict(
+            reference=cut.reference,
+            applicability=applicability,
+            subject_context=subject_context,
+            publication_scope=scope,
+            explanation=router,
+        ),
+        console=dict(reference=cut.reference, profiles=console),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,12 +1330,16 @@ class Receipt:
     replayed: bool = False
 
 
-def receive(state: State | None, data: bytes, *, max_bytes: int, resync: bool = False) -> Receipt:
+def receive(
+    state: State | None, data: bytes, *, max_bytes: int, resync: bool = False, behavioral: bool = False
+) -> Receipt:
     """Follow an independently checked cut chain, or explicitly resynchronize."""
     try:
         if type(resync) is not bool or (state is not None and type(state) is not State):
             _fail("receiver-argument")
-        root, cut = _verify(data, max_bytes)
+        root, cut = _verify(data, max_bytes, behavioral=behavioral)
+        if behavioral and cut is None:
+            _fail("behavioral-publication-unavailable")
         digest: str = _hash(data)
         cut_digest: str | None = None if cut is None else cut.reference["sha256"]
         old: Object | None = None
@@ -795,7 +1347,7 @@ def receive(state: State | None, data: bytes, *, max_bytes: int, resync: bool = 
         if state is not None:
             if type(state.snapshot) is not bytes:
                 _fail("invalid-state")
-            old, old_cut = _verify(state.snapshot, len(state.snapshot))
+            old, old_cut = _verify(state.snapshot, len(state.snapshot), behavioral=behavioral)
             previous_digest: str | None = None if old_cut is None else old_cut.reference["sha256"]
             if (
                 state.snapshot_sha256 != _hash(state.snapshot)
