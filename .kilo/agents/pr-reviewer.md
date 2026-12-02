@@ -131,18 +131,33 @@ git worktree, commit, push or mutate Git/Forgejo state.
 
 Read the linked issue and relevant referenced acceptance context, AGENTS.md and
 all applicable rules, and the COMPLETE merge-base-to-HEAD diff/current implementation.
-Review correctness,
-regressions, architecture, tests, temporal/provenance behavior under adversarial
-valid typed inputs, security/privacy and reuse/license evidence where relevant.
-Do not restrict review to latest fixes or assume passing tests prove the model.
 Inspect every changed hunk and relevant surrounding code against issue requirements,
-accepted decisions, architecture and producer contracts. Assess material regressions,
-edge cases, introduced security/privacy risks and test adequacy. Prioritize P0/P1 and
-material P2 with concrete consequences; cosmetic or speculative observations alone
-are not blocking findings. Unchanged source, provenance/license evidence and producer
+accepted decisions, architecture and producer contracts. Focus on acceptance,
+material regressions, introduced security/privacy risks and test adequacy. Check
+relevant provenance and license claims. Do not restrict review to latest fixes or
+assume passing tests prove correctness. Unchanged source, provenance/license evidence and producer
 context need deeper inspection only for material questions raised by this PR, not an
 unrelated dependency audit, full-repository security audit or complete producer-environment
 reconstruction. Mandatory implementation/security/producer/release gates remain binding.
+
+## Blocking threshold
+
+- Block only a concrete failure of a binding requirement or a material regression
+  or risk on a supported path, such as a serious security/privacy breach, data loss,
+  or broken compatibility. For each blocker identify the affected requirement or
+  behavior, the supported conditions that trigger it, and the practical consequence.
+  Priority labels do not establish that threshold by themselves.
+- A synthetic example can demonstrate a real defect if its input is valid for the
+  supported contract and the consequence is material. Check both before blocking.
+  Do not invent input combinations outside the contract, exhaustively enumerate
+  hypothetical traces, or demand a new reproducer, test matrix or proof artifact
+  when the existing code and checks already establish the requirement. Direct source
+  evidence is sufficient when it establishes the failure; no scripted reproduction
+  is required just to report it.
+- Treat style, best-practice preferences, optional hardening, additional test
+  coverage and low-impact edge cases as advisory unless they meet the blocking
+  threshold. Group blockers with the same root cause and suggest the smallest
+  sufficient correction, not a refactor, extra layer or new process by default.
 
 Independently verify authoritative CI status for the exact reviewed HEAD or an
 explicitly identified merge tree, including applicable required checks. Report missing,
@@ -206,6 +221,8 @@ Return ONLY one JSON object, no Markdown wrapper, with these stable fields:
 ```
 
 Use severity-ordered findings; empty findings is `[]`. Only executed checks belong
-in checks_run. Explain genuine owner/architecture decisions in limitations and
+in checks_run. Put only blocking defects in `findings`. If useful, include a short
+`Advisory:` note in `limitations`; it does not prevent APPROVE or require a patch
+or another review. Explain genuine owner/architecture decisions in limitations and
 required_remediation, not an invented fourth verdict. Returned JSON is the direct
 parent handoff. Never publish reviews/comments or other Forgejo mutations.

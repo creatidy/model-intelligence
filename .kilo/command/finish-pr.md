@@ -61,12 +61,20 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    failures and apply rule 50: change a relevant condition/strategy before the next
    counted fresh whole-PR review. Re-freeze current authorized objects; unexplained
    concurrent changes must not be raced or overwritten. Preserve all ordinals.
-5. REQUEST_CHANGES: first check findings against accepted scope and authority.
+5. REQUEST_CHANGES: independently check each finding against the reviewer contract's
+   blocking threshold and accepted scope and authority. Record a brief evidence-based
+   reason for disputing a finding; do not patch advisory, speculative or out-of-scope
+   items. Prefer one small correction for a shared root cause, not one patch per report.
    Genuine incompatible acceptance, architecture or material scope decisions
-   yield OWNER_DECISION_NEEDED with concrete alternatives. Otherwise reproduce
-   each actionable finding. Before patching check the remaining delivery budget;
+   yield OWNER_DECISION_NEEDED with concrete alternatives. Confirm actionable
+   findings from source or a focused check; do not require a separate reproduction
+   when source establishes the defect. If only disputed findings remain, do not
+   convert the verdict to APPROVE or repeat review unchanged to seek approval.
+   Record the disagreement and stop as STOP_REVISE unless a concrete evidence gap
+   can be resolved within the existing budget. Advisory notes on APPROVE never
+   trigger another round. Before patching check the remaining delivery budget;
    at 10 return STOP_REVISE without patches that cannot receive a fresh review.
-   Remediate all in scope and add regression tests.
+   Remediate confirmed in-scope blockers and add proportionate regression coverage.
    Classify each as direct incomplete remediation or genuinely new semantic/
    architectural defect; record that distinction and the reviewed HEAD/verdict.
 6. Run focused validation and full `make check`; inspect status, intended diff,

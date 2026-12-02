@@ -326,7 +326,10 @@ class WorkflowContractTests(unittest.TestCase):
             "every changed hunk and relevant surrounding code",
             "issue requirements, accepted decisions, architecture and producer contracts",
             "introduced security/privacy risks and test adequacy",
-            "Prioritize P0/P1 and material P2",
+            "Block only a concrete failure of a binding requirement or a material regression",
+            "if its input is valid for the supported contract and the consequence is material",
+            "Put only blocking defects in `findings`",
+            "`Advisory:` note in `limitations`; it does not prevent APPROVE",
             "only for material questions raised by this PR",
             "Mandatory implementation/security/producer/release gates remain binding",
             "Independently verify authoritative CI status for the exact reviewed HEAD",
@@ -349,6 +352,11 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertIn("only for chosen optional reviewer checks", text(path))
             self.assertIn("not as a source/CI-only review prerequisite", text(path))
             self.assertIn("implementation validation is unchanged", text(path))
+        finish = text(".kilo/command/finish-pr.md")
+        self.assertIn("do not patch advisory, speculative or out-of-scope items", finish)
+        self.assertIn("convert the verdict to APPROVE or repeat review unchanged to seek approval", finish)
+        self.assertIn("Advisory notes on APPROVE never trigger another round", finish)
+        self.assertIn("apply finish-pr's blocking threshold and disagreement rules", text(".kilo/command/loop.md"))
 
     def test_delivery_counter_survives_reentry(self) -> None:
         finish = text(".kilo/command/finish-pr.md")
