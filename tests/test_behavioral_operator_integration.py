@@ -39,6 +39,80 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
+    def test_unknown_selector_subpopulation_keeps_unknown_row_unit_and_roundtrips(self) -> None:
+        source = combined()
+        original = next(
+            claim
+            for claim in source.evidence.claims
+            if isinstance(claim, ModelClaim)
+            and claim.subject.channel == "local-cpu"
+            and isinstance(claim.payload, BehavioralMeasure)
+            and claim.payload.dimension == "steerability"
+            and claim.payload.strength == "proxy"
+        )
+        assert isinstance(original.payload, BehavioralMeasure)
+        original_payload = original.payload
+        origin = next(obs for obs in source.evidence.observations if obs.observation_id == original.observation_id)
+        observation_id = "selector-unregistered-population"
+        at = datetime.fromisoformat("2026-12-01T04:30:00Z")
+        observation = replace(origin, observation_id=observation_id, retrieved_at=at)
+        payload = replace(
+            original_payload,
+            population="unregistered case-repetition population",
+            sampling=replace(
+                original_payload.sampling,
+                population_id="unregistered-case-set",
+                sample_id="synthetic-unregistered-case-set",
+            ),
+        )
+        claim = replace(
+            original,
+            claim_id="selector-unregistered-population",
+            observation_id=observation_id,
+            effective_from=at,
+            revises=None,
+            payload=payload,
+        )
+        cut = replace(
+            source,
+            evidence=source.evidence.extend(observations=(observation,), claims=(claim,)),
+            revisions=(*source.revisions, (observation_id, f"content-sha256:{payload.source_digest}")),
+        )
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            publish(
+                path,
+                cut,
+                expected=cut.applicability,
+                produced_at=at,
+                max_bytes=262144,
+                payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA,
+            )
+            view = cast(Object, snapshot(path, at=at, max_bytes=262144, instance="unknown-unit", behavioral=True))
+            profile = next(p for p in view["facts"]["behavioral_profiles"] if p["subject"]["channel"] == "local-cpu")
+            row = next(
+                r
+                for r in profile["dimensions"]["steerability"]["evidence"]
+                if r["statement"] == "statement:selector-unregistered-population"
+            )
+            self.assertIsNone(row["population_unit"])
+            wire = canonical(view)
+            accepted = receive(None, wire, max_bytes=262144, behavioral=True)
+            self.assertEqual(accepted.disposition, "accepted", accepted.diagnostics)
+
+            forged = cast(Object, json.loads(wire))
+            forged_row = next(
+                r
+                for p in forged["facts"]["behavioral_profiles"]
+                if p["subject"]["channel"] == "local-cpu"
+                for r in p["dimensions"]["steerability"]["evidence"]
+                if r["statement"] == "statement:selector-unregistered-population"
+            )
+            forged_row["population_unit"] = "permitted task opportunities"
+            rejected = receive(accepted.state, canonical(forged), max_bytes=262144, behavioral=True, resync=True)
+            self.assertEqual(rejected.disposition, "rejected")
+            self.assertIs(rejected.state, accepted.state)
+
     def test_selector_revalidation_reuses_current_cut_without_time_reordering(self) -> None:
         with TemporaryDirectory() as work:
             path = Path(work)

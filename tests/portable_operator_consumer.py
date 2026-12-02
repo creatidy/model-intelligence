@@ -1067,9 +1067,8 @@ def _profiles(value: Any, cut: _Cut | None, facts: Object, at: datetime) -> None
                 if measure["control"] is not None:
                     expected_unit = measure["control"]["population_unit"]
                 elif measure["sampling"]["source_id"] == _SELECTOR_SOURCE and measure["study"] == _SELECTOR_STUDY:
+                    # Preserve a well-formed but unrecognized subpopulation as unknown.
                     expected_unit = _SELECTOR_ROW_UNITS.get(measure["sampling"]["population_id"])
-                    if expected_unit is None:
-                        _fail("behavioral-selector-population-unit")
                 elif measure["strength"] == "proxy":
                     expected_unit = None
                 elif measure["evidence_class"] == "creatidy-evaluation":
