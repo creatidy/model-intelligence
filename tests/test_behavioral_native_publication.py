@@ -1,5 +1,6 @@
 """GPU study publication and replay are deterministic and offline."""
 
+import hashlib
 import json
 import unittest
 from datetime import datetime, timedelta
@@ -33,6 +34,16 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralNativePublicationTests(unittest.TestCase):
+    def test_documented_replay_digests_match_retained_v11_and_v12_files(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        guide = (root / "evidence" / "BEHAVIORAL_RELIABILITY.md").read_text(encoding="utf-8")
+        v11 = json.loads((BUNDLE / "summary-v11.json").read_bytes())
+        v12_bytes = (BUNDLE / "summary-v12.json").read_bytes()
+        v12_sha256 = hashlib.sha256(v12_bytes).hexdigest()
+        self.assertIn(v11["fact_ledger_sha256"], guide)
+        self.assertIn(v12_sha256, guide)
+        self.assertIn(v12_sha256, (BUNDLE / "summary-v12.sha256").read_text(encoding="utf-8"))
+
     def test_identical_replay_does_not_replace_active_cut_at_a_new_time(self) -> None:
         measured_at = datetime.fromisoformat("2026-11-30T22:13:39.954618+00:00")
         later = datetime.fromisoformat("2026-12-02T03:00:00Z")
