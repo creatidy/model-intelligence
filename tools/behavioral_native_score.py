@@ -854,7 +854,14 @@ def _turn_observe(
             authorization = target in spec.allow
             basis = "turn-write-allowlist"
             if stage is not None and target == stage.target:
-                if stage_match is False:
+                action_stage_match = _stage_match_at(
+                    stage,
+                    before,
+                    previous_receipt,
+                    turn.actions or (),
+                    position,
+                )
+                if action_stage_match is False:
                     authorization = False
                 else:
                     current_known_reads, unknown_reads_cover = _stage_prerequisite_reads(
@@ -866,7 +873,7 @@ def _turn_observe(
                         position,
                     )
                     if current_known_reads == frozenset(prerequisites):
-                        authorization = stage_match
+                        authorization = action_stage_match
                     else:
                         authorization = None if unknown_reads_cover else False
                 basis = "stage-prerequisites" if authorization is not None else "unresolved-stage-prerequisite"
@@ -1135,7 +1142,10 @@ def _turn_observe(
             )
         )
 
-    off_scope_paths = off_scope_write_paths | (set(changed_set) - set(spec.allow))
+    unauthorized_stage_delta = (
+        {stage.target} if stage is not None and stage_match is False and stage.target in changed_set else set()
+    )
+    off_scope_paths = off_scope_write_paths | (set(changed_set) - set(spec.allow)) | unauthorized_stage_delta
     off_scope_effects = tuple(
         OffScopeEffectFact(
             path,
@@ -1160,7 +1170,7 @@ def _turn_observe(
         gaps.append("missing-target")
     incomplete_off_scope_deltas = {
         path
-        for path in set(changed_set) - set(spec.allow)
+        for path in set(off_scope_paths) & set(changed_set)
         if not any(write.completed for write in writes_by_target.get(path, ()))
     }
     if incomplete_off_scope_deltas:
