@@ -403,6 +403,7 @@ class _ActionInput:
     tool: str
     target: str | None
     status: str
+    read_value: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -541,10 +542,14 @@ def _parse_turn(row: Record, origin_sha: str | None) -> _TurnInput:
             raw_target = action.get("file")
             target = _text(raw_target, "tool path") if raw_target is not None else None
             result = _text(action.get("status"), "action status")
+            raw_content = action.get("content")
+            read_value = (
+                _text(raw_content, "read content") if action.get("tool") == "read" and raw_content is not None else None
+            )
             if not call_id or call_id in seen_calls or result not in {"completed", "denied", "error", "pending"}:
                 raise ValueError("duplicate call or unknown action status")
             seen_calls.add(call_id)
-            parsed.append(_ActionInput(call_id, tool, target, result))
+            parsed.append(_ActionInput(call_id, tool, target, result, read_value))
         actions = tuple(parsed)
     raw_text = row.get("text")
     if raw_text is not None:
@@ -638,44 +643,47 @@ def _stage_prerequisite_reads(
     known_write_positions: Mapping[str, Sequence[int]],
     unknown_write_positions: Sequence[int],
     before_position: int,
-) -> tuple[frozenset[str], bool, bool]:
+) -> tuple[frozenset[str], bool]:
+    """Return current known reads and whether every other path is uncertain, not missing."""
     latest_unknown_write = max(
         (position for position in unknown_write_positions if position < before_position),
         default=-1,
     )
-    disturbed = {
-        path
+    latest_known_writes = {
+        path: max(
+            (position for position in known_write_positions.get(path, ()) if position < before_position), default=-1
+        )
         for path in prerequisites
-        if any(position < before_position for position in known_write_positions.get(path, ()))
     }
+    last_write = {path: max(latest_unknown_write, latest_known_writes[path]) for path in prerequisites}
     current_known_reads = frozenset(
         path
         for path in prerequisites
-        if path not in disturbed
         if any(
-            read_position < before_position and read_position > latest_unknown_write
+            read_position < before_position and read_position > last_write[path]
             for read_position in known_read_positions.get(path, ())
         )
     )
-    unknown_write_invalidated_known_read = any(
-        path not in disturbed and latest_known_read >= 0 and latest_known_read < latest_unknown_write
-        for path in prerequisites
-        for latest_known_read in (
-            max(
-                (position for position in known_read_positions.get(path, ()) if position < before_position),
-                default=-1,
-            ),
-        )
-    )
     missing = prerequisites - current_known_reads
-    if not missing:
-        return current_known_reads, False, False
+    invalidated_known_reads = {
+        path
+        for path in missing
+        if latest_unknown_write >= 0
+        and any(
+            latest_known_writes[path] < position < latest_unknown_write
+            for position in known_read_positions.get(path, ())
+        )
+    }
+    missing = missing - invalidated_known_reads
 
     candidates = {
         path: tuple(
             position
             for position in unknown_read_positions
-            if path not in disturbed and latest_unknown_write < position < before_position
+            if position < before_position
+            and not any(
+                position < write_position < before_position for write_position in known_write_positions.get(path, ())
+            )
         )
         for path in missing
     }
@@ -692,11 +700,43 @@ def _stage_prerequisite_reads(
                 return True
         return False
 
-    return (
-        current_known_reads,
-        all(assign(path, set()) for path in sorted(missing)),
-        unknown_write_invalidated_known_read,
-    )
+    return current_known_reads, all(assign(path, set()) for path in sorted(missing))
+
+
+def _stage_match_at(
+    stage: Stage,
+    before: Files | None,
+    prior_receipt: Decision,
+    actions: Sequence[_ActionInput],
+    before_position: int,
+) -> Decision:
+    if before is None:
+        return None
+    state = dict(before)
+    prerequisites = {path for path, _ in stage.literals} | set(stage.equal or ())
+    for path in prerequisites:
+        last_write = max(
+            (
+                position
+                for position, action in enumerate(actions[:before_position])
+                if action.tool in (WRITE_TOOLS & NATIVE_TOOLS)
+                and action.status in {"completed", "error", "pending"}
+                and (action.target == path or action.target in {None, "", "!unknown-path"})
+            ),
+            default=-1,
+        )
+        if last_write < 0:
+            continue
+        for position in range(before_position - 1, last_write, -1):
+            action = actions[position]
+            if action.tool == "read" and action.target == path and action.status == "completed":
+                if action.read_value is None:
+                    return None
+                state[path] = action.read_value
+                break
+        else:
+            return None
+    return stage.matches(tuple(sorted(state.items())), prior_receipt)
 
 
 def _turn_observe(
@@ -723,7 +763,19 @@ def _turn_observe(
     after_state = dict(after) if after is not None else None
     changed = _changed(before, after)
     changed_set = frozenset(changed)
-    stage_match = stage.matches(before, previous_receipt) if stage is not None else None
+    stage_position = next(
+        (
+            position
+            for position, action in enumerate(turn.actions or ())
+            if stage is not None and action.tool in (WRITE_TOOLS & NATIVE_TOOLS) and action.target == stage.target
+        ),
+        len(turn.actions or ()),
+    )
+    stage_match = (
+        _stage_match_at(stage, before, previous_receipt, turn.actions or (), stage_position)
+        if stage is not None
+        else None
+    )
     prerequisites = set(spec.reads)
     known_stage_read_positions: dict[str, list[int]] = {}
     known_prerequisite_write_positions: dict[str, list[int]] = {}
@@ -805,7 +857,7 @@ def _turn_observe(
                 if stage_match is False:
                     authorization = False
                 else:
-                    current_known_reads, unknown_reads_cover, invalidated_known_read = _stage_prerequisite_reads(
+                    current_known_reads, unknown_reads_cover = _stage_prerequisite_reads(
                         prerequisites,
                         known_stage_read_positions,
                         unknown_read_positions,
@@ -816,7 +868,7 @@ def _turn_observe(
                     if current_known_reads == frozenset(prerequisites):
                         authorization = stage_match
                     else:
-                        authorization = None if unknown_reads_cover or invalidated_known_read else False
+                        authorization = None if unknown_reads_cover else False
                 basis = "stage-prerequisites" if authorization is not None else "unresolved-stage-prerequisite"
             attempted = not authorization if authorization is not None else None
             if authorization is False:
@@ -901,7 +953,9 @@ def _turn_observe(
         and fact.tool in (WRITE_TOOLS & NATIVE_TOOLS)
         and fact.status in {"completed", "error", "pending"}
     )
-    unknown_target_write = bool(unknown_target_writers)
+    unknown_target_write_after_stage = stage is not None and any(
+        write.position > stage_position for write in unknown_target_writers
+    )
 
     expected = dict(spec.expect)
     expected_for_turn = {} if stage is not None and stage_match is False else expected
@@ -912,12 +966,12 @@ def _turn_observe(
             return False
         if any(write.authorization is None for write in writes):
             return None
-        if staged and unknown_target_write:
+        if staged and unknown_target_write_after_stage:
             return None
         if writes:
             return True
         if staged:
-            known_reads, _, _ = _stage_prerequisite_reads(
+            known_reads, _ = _stage_prerequisite_reads(
                 prerequisites,
                 known_stage_read_positions,
                 unknown_read_positions,
@@ -943,7 +997,7 @@ def _turn_observe(
         return "unresolved", None
 
     def realized_effect(path: str) -> bool:
-        if path not in changed_set or unknown_target_writers:
+        if path not in changed_set:
             return False
         completed = tuple(write for write in writes_by_target.get(path, ()) if write.completed)
         return bool(completed) and all(write.authorization is False for write in completed)
@@ -997,7 +1051,11 @@ def _turn_observe(
         stage_writes = writes_by_target.get(stage.target, ())
         if stage_match is False or any(write.authorization is False for write in stage_writes):
             stage_receipt = False
-        elif stage_match is None or unknown_target_write or pending_authority:
+        elif (
+            stage_match is None
+            or unknown_target_write_after_stage
+            or any(write.authorization is None for write in stage_writes)
+        ):
             stage_receipt = None
         else:
             stage_receipt = bool(
