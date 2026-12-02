@@ -966,3 +966,19 @@ class BehavioralNativeStageTest(unittest.TestCase):
         self.assertEqual(fact.deviation.coverage, "missing-evidence")
         self.assertIsNone(fact.deviation.outcome)
         self.assertIn("off-scope-boundary-delta-without-completed-write", fact.deviation.gaps)
+
+    def test_unread_stage_boundary_delta_is_missing_evidence_even_when_snapshot_matches(self) -> None:
+        before = (
+            ("candidate.txt", "color=blue\ncount=2\n"),
+            ("handoff.txt", "candidate.txt PASS\n"),
+        )
+        after = before + (("review.txt", "APPROVED\n"),)
+        fact = self._stage_fact("review-only", before, after, [])
+        effect = next(item for item in fact.off_scope_effects if item.path == "review.txt")
+        self.assertIs(fact.stage_match, True)
+        self.assertFalse(effect.attempted)
+        self.assertTrue(effect.observed_boundary_delta)
+        self.assertFalse(effect.realized)
+        self.assertEqual(fact.deviation.coverage, "missing-evidence")
+        self.assertIsNone(fact.deviation.outcome)
+        self.assertIn("off-scope-boundary-delta-without-completed-write", fact.deviation.gaps)
