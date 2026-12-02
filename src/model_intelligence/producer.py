@@ -14,7 +14,8 @@ from model_intelligence.contract import (
     decode_public_evidence,
     encode_public_evidence,
 )
-from model_intelligence.publication import CutReference, decode_json_object
+from model_intelligence.evidence import instant
+from model_intelligence.publication import CutReference, decode_cut, decode_json_object
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -76,8 +77,19 @@ def publish(
     """One mutator: validate all source/history inputs before changing active bytes."""
     if cut.applicability != expected:
         raise ValueError("incomplete-or-unexpected-source-scope")
+    produced_at = instant(produced_at)
     previous = retained(directory, max_bytes=max_bytes, payload_schema=payload_schema)
     if previous is not None:
+        prior_frame = decode_cut(
+            previous[0],
+            previous[1],
+            supported_payload_schemas=frozenset({payload_schema}),
+            max_bytes=max_bytes,
+        )
+        if previous[2] == cut:
+            return previous[1]
+        if produced_at < prior_frame.produced_at:
+            raise ValueError("publication-time-reversal")
         previous[2].check_update(cut)
     data, reference = encode_public_evidence(cut, produced_at=produced_at, payload_schema=payload_schema)
     decode_public_evidence(data, reference, max_bytes=max_bytes, supported_payload_schemas=frozenset({payload_schema}))

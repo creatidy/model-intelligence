@@ -8,13 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from evidence.behavioral_native_score_v8 import RUBRIC as V8_RUBRIC
-from evidence.behavioral_native_score_v8 import replay_bundle as replay_native_bundle
+from evidence.behavioral_native_score_v9 import RUBRIC as V9_RUBRIC
+from evidence.behavioral_native_score_v9 import replay_bundle as replay_native_bundle
 from evidence.publish_behavioral_pilot import retained_predecessor
 from model_intelligence.behavioral import DIMENSIONS, BehavioralMeasure, ControlContext, Counts, SamplingPopulation
 from model_intelligence.contract import BEHAVIORAL_PAYLOAD_SCHEMA, PublicEvidence, SourceNotice
-from model_intelligence.evidence import Model, ModelClaim, Observation, instant
-from model_intelligence.producer import publish, retained
+from model_intelligence.evidence import Model, ModelClaim, Observation
+from model_intelligence.producer import publish
 from model_intelligence.publication import CutReference
 
 type Record = dict[str, object]
@@ -27,11 +27,7 @@ SUMMARY_REFERENCE = (
     "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
     "26fdb17954fb0bdff4ecde0bb7992927b0a3bbdd/evidence/behavioral_native_gpu/summary-v6.json"
 )
-V8_SUMMARY_SHA = "4e3e3354ca8f7dba0627176c327e27982f47314b9b8382b44b7f6e2f69fb22a2"
-V8_SUMMARY_REFERENCE = (
-    "https://forgejo.creatidy.com/Creatidy/model-intelligence/raw/commit/"
-    "ec99cf9242095c27cf858e85ec4a9aeb5bf40f4f/evidence/behavioral_native_gpu/summary-v8.json"
-)
+V9_SUMMARY_SHA = "c2e5a3ab91e2cdc435f035971988de3b854829ba8bc77884a6d7c1e826352bb8"
 # The pinned commit is the first retained evidence of this corrected adjudication.
 ADJUDICATED_AT = datetime.fromisoformat("2026-12-01T01:44:08Z")
 V2_ADJUDICATED_AT = datetime.fromisoformat("2026-11-30T22:51:20Z")
@@ -82,7 +78,7 @@ def adjudicate_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record
 
 
 def assert_v6_measurement_parity(replayed_summary: Record, v6_summary: Record) -> None:
-    metadata = {"schema", "rubric", "rubric_sha256"}
+    metadata = {"schema", "rubric", "rubric_sha256", "fact_ledger_sha256"}
     if {key: value for key, value in replayed_summary.items() if key not in metadata} != {
         key: value for key, value in v6_summary.items() if key not in metadata
     }:
@@ -91,12 +87,12 @@ def assert_v6_measurement_parity(replayed_summary: Record, v6_summary: Record) -
 
 def replay_bundle(directory: Path, receipt_sha: str) -> tuple[Record, Record, Record]:
     receipt, manifest, summary = adjudicate_bundle(directory, receipt_sha)
-    v8_bytes = (directory / "summary-v8.json").read_bytes()
+    v9_bytes = (directory / "summary-v9.json").read_bytes()
     v6_bytes = (directory / "summary-v6.json").read_bytes()
-    if _sha(v8_bytes) != V8_SUMMARY_SHA or summary != _record(v8_bytes):
-        raise ValueError("native v8 replay mismatch")
+    if _sha(v9_bytes) != V9_SUMMARY_SHA or summary != _record(v9_bytes):
+        raise ValueError("native v9 replay mismatch")
     v6 = _record(v6_bytes)
-    if _sha(v6_bytes) != SUMMARY_SHA or summary["rubric"] != V8_RUBRIC:
+    if _sha(v6_bytes) != SUMMARY_SHA or summary["rubric"] != V9_RUBRIC:
         raise ValueError("native v6 published-summary pin mismatch")
     assert_v6_measurement_parity(summary, v6)
     return receipt, manifest, summary
@@ -226,11 +222,7 @@ def native_cut() -> PublicEvidence:
 
 
 def publish_native(directory: Path, *, at: datetime) -> CutReference:
-    at = instant(at)
     cut = native_cut()
-    previous = retained(directory, max_bytes=524288, payload_schema=BEHAVIORAL_PAYLOAD_SCHEMA)
-    if previous is not None and previous[2] == cut:
-        return previous[1]
     return publish(
         directory,
         cut,

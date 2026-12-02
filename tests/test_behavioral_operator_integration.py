@@ -39,6 +39,16 @@ from model_intelligence.projection import effective_at
 
 
 class BehavioralOperatorIntegrationTest(unittest.TestCase):
+    def test_selector_revalidation_reuses_current_cut_without_time_reordering(self) -> None:
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            first = publish_combined(path, at=datetime.fromisoformat("2026-12-01T04:30:00Z"))
+            files = {item.name for item in path.iterdir()}
+            for at in (datetime.fromisoformat("2026-12-02T04:30:00Z"), datetime.fromisoformat("2026-12-01T03:00:00Z")):
+                self.assertEqual(publish_combined(path, at=at), first)
+                self.assertEqual((path / "current").read_text(), first.sha256)
+                self.assertEqual({item.name for item in path.iterdir()}, files)
+
     def test_selector_adjudication_available_only_at_retained_boundary(self) -> None:
         cut = combined()
         for at, expected_live in (

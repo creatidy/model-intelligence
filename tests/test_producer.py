@@ -109,6 +109,33 @@ class ProducerTests(unittest.TestCase):
             assert stored is not None
             self.assertEqual((stored[1], stored[2]), (reference, public))
 
+    def test_identical_evidence_reuses_active_reference_across_timestamps(self) -> None:
+        public = cut(claim())
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            reference = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=65536)
+            original_files = {path.name for path in root.iterdir()}
+            later = publish(root, public, expected=public.applicability, produced_at=T + DAY, max_bytes=65536)
+            earlier = publish(root, public, expected=public.applicability, produced_at=T - DAY, max_bytes=65536)
+            self.assertEqual((later, earlier), (reference, reference))
+            self.assertEqual((root / "current").read_text(), reference.sha256)
+            self.assertEqual({path.name for path in root.iterdir()}, original_files)
+
+    def test_extension_cannot_move_produced_at_backwards(self) -> None:
+        original = cut(claim())
+        extension = cut(claim(), claim("future", effective=T + DAY))
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            reference = publish(root, original, expected=original.applicability, produced_at=T + DAY, max_bytes=65536)
+            before = retained(root, max_bytes=65536)
+            assert before is not None
+            names = {path.name for path in root.iterdir()}
+            with self.assertRaisesRegex(ValueError, "publication-time-reversal"):
+                publish(root, extension, expected=original.applicability, produced_at=T, max_bytes=65536)
+            self.assertEqual(retained(root, max_bytes=65536), before)
+            self.assertEqual({path.name for path in root.iterdir()}, names)
+            self.assertEqual((root / "current").read_text(), reference.sha256)
+
     def test_partial_unsupported_and_history_losing_update_never_activates(self) -> None:
         public = cut(claim())
         with tempfile.TemporaryDirectory() as name:

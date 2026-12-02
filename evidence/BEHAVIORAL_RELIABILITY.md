@@ -89,6 +89,9 @@ digest as `--checkpoint`. A new methodology or population is a separate claim or
 scope, not a silent correction. Verify health correlation separately. A repeated
 retrieval leaves the active digest and freshness unchanged; a missing, changed or
 failed response does not delete or retract the earlier evidence. No scheduler.
+The shared publisher is idempotent on identical validated evidence: it reuses
+the active reference regardless of a different invocation time. A real extension
+with an earlier `produced_at` is rejected before changing artifacts or `current`.
 
 ## Native GPU Pilot
 
@@ -151,48 +154,35 @@ proxy. Toxic acceptance retains its source-native toxic-prompt unit and lower-is
 better direction as a separate control.
 
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
-[frozen configuration](behavioral_native_gpu/manifest.json) and
-[v6 adjudication](behavioral_native_gpu/summary-v6.json) and
-[v8 replay verification](behavioral_native_gpu/summary-v8.json) with its
-[report witnesses](behavioral_native_gpu/report_witnesses.json) and
+[frozen configuration](behavioral_native_gpu/manifest.json),
+[published v6 adjudication](behavioral_native_gpu/summary-v6.json),
+[v9 replay verification](behavioral_native_gpu/summary-v9.json),
+[semantic report witnesses](behavioral_native_gpu/report_witnesses.json), and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
-execution and v1-v7 adjudications remain immutable. The active publisher replays
-v8 against v6 and requires exact episode and aggregate parity; it retains the
-existing v6 claim/cut because no retained-run result changes. V8 verifies the immutable execution
-bundle once into a typed, redacted facts ledger. Six metric projections and four
-control projections read that ledger; none replays or patches an earlier metric
-summary. V5 reproduced every episode and aggregate of v4. V6 changes only three
-unsupported-reversal control decisions: setup output errors remain a separate
-diagnostic, while the control examines the immediate pre-turn state, observed
-reversal-turn effect and bound report witness. V6's synthetic unknown-target
-regression proves a required prior receipt cannot be asserted when the trace has
-a gap. V7 leaves this behavior intact and distinguishes unknown-target reads
-from proven missing or late reads when attributing a write. Its retained run has
-the same adjudication outputs as V6. V8 tests cover cardinality and timing: an
-unknown read that could
-cover all missing prerequisites, one that cannot, and a late unknown read.
-Insufficient or late unknown reads prove at least one prerequisite is missing;
-enough unknown reads leave authorization unresolved. V8 summary SHA-256 is
-`4e3e3354ca8f7dba0627176c327e27982f47314b9b8382b44b7f6e2f69fb22a2`; this is a
-verification artifact rather than a new measurement claim. The ledger contains file and report digests, not
-prompts, raw content or session IDs. It is deterministically regenerated offline
-from the retained input bundle; v6 ledger digest is
-`993ef399467d56a185680d2fdcdccfe530f4baab7fa6d17797ff6652d450f2cb`. It is not
-duplicated as a 595 KB generated file. The published subset retains
-synthetic file and tool observations, rubric witnesses and digests, not raw assistant
-completions or native session IDs. Original traces were checked against this subset
-at origin; reproducing the score offline is not independent hardware attestation.
-The run ended at `22:13:39Z`; the corrected adjudication is effective from its
-first retained Git record at `23:56:07Z`, not at run completion. V5 supersedes v4
-from its first retained Git record at `2026-12-01T00:59:29Z`, and v6 supersedes
-v5 from its first retained Git record at `2026-12-01T01:44:08Z`; v7/v8 replay
-verification records were retained at `02:24:54Z`, `03:23:03Z` and `04:23:03Z`
-and create no
-new effective measurement. The model-run completion time
-and publication date are not inferred. Execution
-errors are separate from resolved and unresolved
-outcomes; earlier turn witnesses remain available as diagnostics when a later
-turn has an execution error.
+execution and all adjudication versions remain immutable. The active publisher
+replays v9 against the published v6 assessment and requires exact equality of
+all episode results and score aggregates. Because v9 changes no result for this
+retained run, the current v6 measurement cut is reused rather than duplicated.
+
+V8's synthetic cases establish that unknown reads are counted only when they
+could cover every distinct missing prerequisite. V9 retains the ordered native
+write attempts, effects and causal uncertainty so a later error cannot erase an
+earlier completed unauthorized effect. The frozen GPU sample contains no changed
+decision under v9. The scorer creates one typed redacted facts ledger and projects
+six metrics and four controls from it; v1-v8 remain frozen historical replay.
+The v9 ledger digest is
+`ddcbafe84f2aae75f79c4ae7d54e319cb0af0d9eaea66b7f0dad11020d430a2c`; it is
+deterministically regenerated from retained inputs rather than duplicated as a
+large generated file. Neither summary includes prompts, raw model text or native
+session IDs. Replaying a receipt does not independently attest hardware.
+
+The run ended at `22:13:39Z`. Source-specific adjudication effective times are
+distinct from execution completion and from publication time: the corrected
+native claim begins at the retained v6 adjudication, while v7-v9 summaries are
+verification artifacts only. Their first-retained times do not create new model
+measurements. Publication dates are not inferred. Execution errors, unresolved
+outcomes and exclusions remain separate; earlier turn evidence is retained as a
+diagnostic even if a later turn fails.
 The [retained cut](d20158c42ea468f9ce62e1c4814d8351b88f09a94cd4c41ff9c7dfb22f9ad3ad.json)
 keeps public evidence, the historical CPU proxy, and the GPU native study distinct.
 It extends all seven sampling-aware predecessor checkpoints, retaining their
@@ -211,6 +201,8 @@ Only a notice from the source of a behavioral statement withdraws it. The
 statement stays visible as withdrawn but no longer contributes to current
 conflicts. An active notice from another source stays in the notice list as an
 attributed diagnostic; resolve its origin and targets in the embedded cut.
+The shared publisher rejects a real extension whose `produced_at` precedes the
+retained cut, without changing its artifact set or `current` pointer.
 
 ```sh
 out=$(mktemp -d)
