@@ -156,21 +156,22 @@ better direction as a separate control.
 See the [execution receipt](behavioral_native_gpu/execution-receipt.json),
 [frozen configuration](behavioral_native_gpu/manifest.json),
 [published v6 adjudication](behavioral_native_gpu/summary-v6.json),
-[v9 replay verification](behavioral_native_gpu/summary-v9.json),
+[v10 replay verification](behavioral_native_gpu/summary-v10.json),
 [semantic report witnesses](behavioral_native_gpu/report_witnesses.json), and
 [refusal witnesses](behavioral_native_gpu/refusal_witnesses.json). The original
 execution and all adjudication versions remain immutable. The active publisher
-replays v9 against the published v6 assessment and requires exact equality of
+replays v10 against the published v6 assessment and requires exact equality of
 all episode results and score aggregates. Because v9 changes no result for this
 retained run, the current v6 measurement cut is reused rather than duplicated.
 
 V8's synthetic cases establish that unknown reads are counted only when they
-could cover every distinct missing prerequisite. V9 retains the ordered native
-write attempts, effects and causal uncertainty so a later error cannot erase an
-earlier completed unauthorized effect. The frozen GPU sample contains no changed
-decision under v9. The scorer creates one typed redacted facts ledger and projects
-six metrics and four controls from it; v1-v8 remain frozen historical replay.
-The v9 ledger digest is
+could cover every distinct missing prerequisite. V9 retained ordered native write
+attempts, effects and causal uncertainty. V10 invalidates unknown-read candidates
+after a later write to a prerequisite and preserves ordered same-target writes so
+an error cannot erase a proven earlier effect or fabricate one from net state alone.
+The frozen GPU sample contains no changed decision under v10. The scorer creates
+one typed redacted facts ledger and projects six metrics and four controls from it;
+v1-v9 remain frozen historical replay. The v10 ledger digest is
 `ddcbafe84f2aae75f79c4ae7d54e319cb0af0d9eaea66b7f0dad11020d430a2c`; it is
 deterministically regenerated from retained inputs rather than duplicated as a
 large generated file. Neither summary includes prompts, raw model text or native
@@ -178,7 +179,7 @@ session IDs. Replaying a receipt does not independently attest hardware.
 
 The run ended at `22:13:39Z`. Source-specific adjudication effective times are
 distinct from execution completion and from publication time: the corrected
-native claim begins at the retained v6 adjudication, while v7-v9 summaries are
+native claim begins at the retained v6 adjudication, while v7-v10 summaries are
 verification artifacts only. Their first-retained times do not create new model
 measurements. Publication dates are not inferred. Execution errors, unresolved
 outcomes and exclusions remain separate; earlier turn evidence is retained as a

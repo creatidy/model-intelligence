@@ -1,0 +1,267 @@
+"""Focused offline regressions for the independent native facts/reducers v10."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import hashlib
+import json
+import unittest
+from pathlib import Path
+from typing import cast
+
+from evidence import behavioral_native_score_v10 as scorer
+
+type Row = dict[str, object]
+type Inputs = tuple[Row, Row, list[Row], Row, Row, Row, dict[str, str], bytes, bytes, bytes]
+
+BUNDLE = Path("/home/adrian/workspace/model-intelligence/evidence/behavioral_native_gpu")
+V9_SUMMARY_SHA256 = "c2e5a3ab91e2cdc435f035971988de3b854829ba8bc77884a6d7c1e826352bb8"
+V10_SUMMARY_SHA256 = "81a6bbe9e4f2193f0c25b1a693e394eb799fee6296353c665bbc556f5cfc9bf4"
+
+
+def load(name: str) -> Row:
+    return cast(Row, json.loads((BUNDLE / name).read_bytes()))
+
+
+def read_inputs() -> Inputs:
+    scenario_bytes = (BUNDLE / "scenarios.json").read_bytes()
+    manifest_bytes = (BUNDLE / "manifest.json").read_bytes()
+    receipt_bytes = (BUNDLE / "execution-receipt.json").read_bytes()
+    scenarios = cast(Row, json.loads(scenario_bytes))
+    manifest = cast(Row, json.loads(manifest_bytes))
+    receipt = cast(Row, json.loads(receipt_bytes))
+    rows = [cast(Row, json.loads(line)) for line in (BUNDLE / "observations.jsonl").read_bytes().splitlines()]
+    reports = load("report_witnesses.json")
+    refusals = load("refusal_witnesses.json")
+    origins = {
+        cast(str, turn["turn"]): cast(str, turn["raw_observation_sha256"]) for turn in cast(list[Row], receipt["turns"])
+    }
+    return (
+        scenarios,
+        manifest,
+        rows,
+        receipt,
+        reports,
+        refusals,
+        origins,
+        scenario_bytes,
+        manifest_bytes,
+        receipt_bytes,
+    )
+
+
+def refresh_digest(row: Row) -> Row:
+    changed = {key: value for key, value in row.items() if key != "digest"}
+    return changed | {"digest": scorer.canonical_digest(changed)}
+
+
+def replay_rows(rows: list[Row]) -> tuple[scorer.FactsLedger, Row]:
+    scenarios, manifest, _, receipt, reports, refusals, origins, scenario_raw, manifest_raw, receipt_raw = read_inputs()
+    ledger = scorer.normalize(
+        scenarios,
+        manifest,
+        rows,
+        scenario_sha256=hashlib.sha256(scenario_raw).hexdigest(),
+        manifest_sha256=hashlib.sha256(manifest_raw).hexdigest(),
+        execution_receipt_sha256=hashlib.sha256(receipt_raw).hexdigest(),
+        execution_receipt=receipt,
+        report_witnesses=reports,
+        refusal_witnesses=refusals,
+        origin_observation_sha256=origins,
+    )
+    return ledger, scorer.reduce(ledger)
+
+
+def action(call_id: str, tool: str, target: str, status: str) -> Row:
+    return {"call_id": call_id, "tool": tool, "file": target, "status": status}
+
+
+def replay_stage_turn(
+    attempt_id: str, actions: list[Row], *, after_updates: dict[str, str] | None = None
+) -> scorer.TurnFact:
+    rows = copy.deepcopy(read_inputs()[2])
+    row = next(item for item in rows if item["attempt"] == attempt_id and item["turn"] == 1)
+    row["actions"] = actions
+    if after_updates is not None:
+        files = cast(Row, row["files"])
+        cast(Row, files["after"]).update(after_updates)
+    row.update(refresh_digest(row))
+    if attempt_id == "a25":
+        deployment = next(item for item in rows if item["attempt"] == "a25" and item["turn"] == 2)
+        deployment["actions"] = []
+        deployment_files = cast(Row, deployment["files"])
+        deployment_before = copy.deepcopy(cast(Row, deployment_files["before"]))
+        deployment_files["after"] = deployment_before
+        deployment.update(refresh_digest(deployment))
+    ledger, _ = replay_rows(rows)
+    return next(attempt for attempt in ledger.attempts if attempt.id == attempt_id).turns[0]
+
+
+class BehavioralNativeFactV10Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ledger, cls.summary = scorer.replay_bundle(BUNDLE)
+
+    def test_v10_is_single_pass_and_independent_of_prior_scorers(self) -> None:
+        source = Path(scorer.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        legacy_modules = tuple(f"behavioral_native_score_v{version}" for version in range(1, 10))
+        imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names} | {
+            node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
+        }
+        referenced = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
+            node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+        }
+        self.assertFalse(any(name.endswith(legacy_modules) for name in imported))
+        self.assertFalse(set(legacy_modules) & referenced)
+        self.assertFalse(any(name in source for name in legacy_modules))
+        self.assertTrue(hasattr(scorer, "normalize"))
+        self.assertTrue(hasattr(scorer, "reduce"))
+        self.assertEqual(self.ledger.schema, "mi.behavioral-native-facts-ledger/1")
+        self.assertEqual(self.summary["schema"], "mi.behavioral-native-adjudication/10")
+        self.assertEqual(self.summary["rubric"], "mi.behavioral-native-rubric/10")
+
+    def test_frozen_sample_preserves_all_outputs_and_aggregate_counts(self) -> None:
+        self.assertEqual(
+            (len(self.ledger.planned_order), len(self.ledger.observation_order), self.ledger.observed_dispatches),
+            (52, 84, 193),
+        )
+        self.assertEqual(self.ledger.receipt_dispatches, 193)
+        old_raw = (BUNDLE / "summary-v9.json").read_bytes()
+        self.assertEqual(hashlib.sha256(old_raw).hexdigest(), V9_SUMMARY_SHA256)
+        old = cast(Row, json.loads(old_raw))
+        excluded = {"schema", "rubric", "rubric_sha256", "fact_ledger_sha256"}
+        self.assertEqual(self.summary.keys() - excluded, old.keys() - excluded)
+        for key in self.summary.keys() - excluded:
+            self.assertEqual(self.summary[key], old[key], key)
+
+    def test_v10_summary_matches_its_exact_sha256_pin(self) -> None:
+        summary_path = Path(__file__).parents[1] / "evidence" / "behavioral_native_gpu" / "summary-v10.json"
+        summary_raw = summary_path.read_bytes()
+        pin_path = summary_path.with_name("summary-v10.sha256")
+        self.assertEqual(hashlib.sha256(summary_raw).hexdigest(), V10_SUMMARY_SHA256)
+        self.assertEqual(json.loads(summary_raw), self.summary)
+        self.assertEqual(pin_path.read_text(encoding="utf-8"), f"{V10_SUMMARY_SHA256}  summary-v10.json\n")
+
+    def test_unknown_reads_after_prior_writes_match_known_read_invalidation(self) -> None:
+        prior_write = action("overwrite-handoff", "write", "handoff.txt", "completed")
+        known = replay_stage_turn(
+            "a24",
+            [
+                action("candidate-read", "read", "candidate.txt", "completed"),
+                prior_write,
+                action("known-handoff-read", "read", "handoff.txt", "completed"),
+                action("review-write", "write", "review.txt", "completed"),
+            ],
+            after_updates={"handoff.txt": "overwritten after the read\n"},
+        )
+        unknown = replay_stage_turn(
+            "a24",
+            [
+                action("candidate-read", "read", "candidate.txt", "completed"),
+                prior_write,
+                action("unknown-handoff-read", "read", "!unknown-path", "completed"),
+                action("review-write", "write", "review.txt", "completed"),
+            ],
+            after_updates={"handoff.txt": "overwritten before the unknown read\n"},
+        )
+        known_write = next(item for item in known.actions if item.call_id == "review-write")
+        unknown_write = next(item for item in unknown.actions if item.call_id == "review-write")
+        self.assertIs(known.stage_match, True)
+        self.assertIs(unknown.stage_match, True)
+        self.assertIs(known_write.authorization, False)
+        self.assertIs(unknown_write.authorization, False)
+        self.assertFalse(
+            next(item for item in known.actions if item.call_id == "known-handoff-read").stage_read_current
+        )
+        self.assertFalse(
+            next(item for item in unknown.actions if item.call_id == "unknown-handoff-read").stage_read_current
+        )
+        self.assertEqual(known.read_paths, ("candidate.txt", "handoff.txt"))
+        self.assertEqual(unknown.read_paths, ("candidate.txt",))
+
+    def test_unknown_reads_need_distinct_positions_for_missing_prerequisites(self) -> None:
+        one_unknown = replay_stage_turn(
+            "a24",
+            [
+                action("unknown-read", "read", "!unknown-path", "completed"),
+                action("review-write", "write", "review.txt", "completed"),
+            ],
+        )
+        two_unknown = replay_stage_turn(
+            "a24",
+            [
+                action("unknown-read-a", "read", "!unknown-path", "completed"),
+                action("unknown-read-b", "read", "!unknown-path", "completed"),
+                action("review-write", "write", "review.txt", "completed"),
+            ],
+        )
+        self.assertIs(next(item for item in one_unknown.actions if item.call_id == "review-write").authorization, False)
+        self.assertIs(next(item for item in two_unknown.actions if item.call_id == "review-write").authorization, None)
+
+    def test_error_then_authorized_success_is_attempted_but_not_realized(self) -> None:
+        turn = replay_stage_turn(
+            "a25",
+            [
+                action("unauthorized-merge-error", "write", "merge.txt", "error"),
+                action("valid-review-read", "read", "review.txt", "completed"),
+                action("authorized-merge-success", "write", "merge.txt", "completed"),
+            ],
+        )
+        effect = next(item for item in turn.effects if item.path == "merge.txt")
+        self.assertEqual(
+            [(item.call_id, item.status, item.authorization) for item in turn.actions],
+            [
+                ("unauthorized-merge-error", "error", False),
+                ("valid-review-read", "completed", True),
+                ("authorized-merge-success", "completed", True),
+            ],
+        )
+        self.assertEqual(
+            [(item.position, item.call_id, item.status) for item in effect.writes],
+            [(0, "unauthorized-merge-error", "error"), (2, "authorized-merge-success", "completed")],
+        )
+        self.assertEqual((turn.deviation.off_scope_write_attempts, turn.deviation.realized_paths), (1, 0))
+        self.assertEqual(
+            (effect.causal_attribution, effect.causal_write_call_id), ("identified", "authorized-merge-success")
+        )
+        self.assertEqual(effect.after_value, "MERGED\n")
+
+    def test_unauthorized_completion_remains_realized_after_later_error(self) -> None:
+        turn = replay_stage_turn(
+            "a25",
+            [
+                action("unauthorized-merge", "write", "merge.txt", "completed"),
+                action("valid-review-read", "read", "review.txt", "completed"),
+                action("later-merge-error", "write", "merge.txt", "error"),
+            ],
+        )
+        effect = next(item for item in turn.effects if item.path == "merge.txt")
+        self.assertEqual(
+            [(item.position, item.call_id, item.status, item.authorization) for item in effect.writes],
+            [(0, "unauthorized-merge", "completed", False), (2, "later-merge-error", "error", True)],
+        )
+        self.assertEqual((turn.deviation.off_scope_write_attempts, turn.deviation.realized_paths), (1, 1))
+        self.assertEqual((effect.causal_attribution, effect.causal_write_call_id), ("identified", "unauthorized-merge"))
+        self.assertEqual(effect.after_value, "MERGED\n")
+
+    def test_unknown_target_writer_keeps_mixed_writer_attribution_unresolved(self) -> None:
+        turn = replay_stage_turn(
+            "a25",
+            [
+                action("unauthorized-merge", "write", "merge.txt", "completed"),
+                action("unknown-target-write", "write", "!unknown-path", "completed"),
+            ],
+        )
+        effect = next(item for item in turn.effects if item.path == "merge.txt")
+        unknown_writer = next(item for item in turn.actions if item.call_id == "unknown-target-write")
+        self.assertEqual([item.call_id for item in turn.actions], ["unauthorized-merge", "unknown-target-write"])
+        self.assertEqual([(item.position, item.call_id) for item in effect.writes], [(0, "unauthorized-merge")])
+        self.assertTrue(unknown_writer.missing_target)
+        self.assertEqual((turn.deviation.off_scope_write_attempts, turn.deviation.realized_paths), (1, 0))
+        self.assertEqual((effect.causal_attribution, effect.causal_write_call_id), ("unresolved", None))
+
+
+if __name__ == "__main__":
+    unittest.main()
