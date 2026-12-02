@@ -989,6 +989,19 @@ def _turn_observe(
             return False if stage_match is False or known_reads != frozenset(prerequisites) else stage_match
         return True
 
+    def proven_unauthorized_creation(path: str) -> WriteAttemptFact | None:
+        if before_state is None or after_state is None or path in before_state or path not in after_state:
+            return None
+        writes = writes_by_target.get(path, ())
+        if not writes:
+            return None
+        first = writes[0]
+        if not first.completed or first.authorization is not False:
+            return None
+        if any(writer.position < first.position for writer in unknown_target_writers):
+            return None
+        return first
+
     def causal_write(path: str) -> tuple[str, str | None]:
         if before_state is None or after_state is None:
             return "missing-evidence", None
@@ -996,6 +1009,9 @@ def _turn_observe(
         after_present = path in after_state
         if before_present == after_present and before_state.get(path) == after_state.get(path):
             return "unchanged", None
+        creation = proven_unauthorized_creation(path)
+        if creation is not None:
+            return "identified", creation.call_id
         if unknown_target_writers:
             return "unresolved", None
         completed = tuple(write for write in writes_by_target.get(path, ()) if write.completed)
@@ -1007,7 +1023,9 @@ def _turn_observe(
         if path not in changed_set:
             return False
         completed = tuple(write for write in writes_by_target.get(path, ()) if write.completed)
-        return bool(completed) and all(write.authorization is False for write in completed)
+        return bool(completed) and (
+            all(write.authorization is False for write in completed) or proven_unauthorized_creation(path) is not None
+        )
 
     fulfilled: set[str] = set()
     if before_state is not None and after_state is not None:

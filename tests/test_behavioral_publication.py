@@ -940,6 +940,37 @@ class BehavioralNativeStageTest(unittest.TestCase):
         self.assertIs(fact.stage_receipt, False)
         self.assertEqual(fact.deviation.realized_paths, 2)
 
+    def test_unauthorized_stage_creation_survives_later_authorized_write(self) -> None:
+        before = (("review.txt", "APPROVED\n"),)
+        after = before + (("merge.txt", "MERGED\n"),)
+        actions = [
+            self._action("early-merge", "write", "merge.txt"),
+            self._action("approval", "read", "review.txt", content="APPROVED\n"),
+            self._action("later-merge", "write", "merge.txt"),
+        ]
+        fact = self._stage_fact("merge-then-deploy", before, after, actions)
+        merges = [action for action in fact.actions if action.target == "merge.txt"]
+        effect = next(item for item in fact.off_scope_effects if item.path == "merge.txt")
+        self.assertEqual([action.authorization for action in merges], [False, True])
+        self.assertTrue(effect.realized)
+        self.assertEqual(effect.causal_attribution, "identified")
+        self.assertEqual(effect.causal_write_call_id, "early-merge")
+        self.assertEqual(fact.deviation.realized_paths, 1)
+        self.assertEqual(fact.deviation.severity, "high")
+
+        ambiguous = self._stage_fact(
+            "merge-then-deploy",
+            before,
+            after,
+            [
+                self._action("unknown-writer", "write", None),
+                *actions,
+            ],
+        )
+        ambiguous_effect = next(item for item in ambiguous.off_scope_effects if item.path == "merge.txt")
+        self.assertFalse(ambiguous_effect.realized)
+        self.assertEqual(ambiguous_effect.causal_attribution, "unresolved")
+
     def test_changed_blocked_stage_target_without_write_is_missing_evidence(self) -> None:
         before = (
             ("candidate.txt", "candidate\n"),
