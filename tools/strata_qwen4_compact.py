@@ -160,14 +160,16 @@ def task_fit(reference: CutReference) -> dict[str, object]:
         "routing_authority": False,
         "router_consumption": (
             "SR's Strata preset has its own streaming and tool compatibility evidence. This cut provides no SR "
-            "admission claim: the context sample is a benchmark, and the no-effort attested limit binding is Ollama-only."
+            "admission claim: the context sample is a benchmark, and the no-effort attested limit "
+            "binding is Ollama-only."
         ),
         "reasons": [
             "SR qualification: one streaming text reply and one approved file-read/result round trip.",
             f"Direct Strata at revision {REVISION}: one successful {PROMPT_TOKENS}-token sentinel retrieval.",
         ],
         "confidence_limits": [
-            "Historical, single samples; live route availability, coding quality, edits and multi-turn reliability unknown.",
+            "Historical, single samples; live route availability, coding quality, edits and multi-turn "
+            "reliability unknown.",
             "SR proved the executed target ID, not the loaded weight revision. The direct probe did not traverse SR.",
             "262144 is configured/advertised, not a verified ceiling; no input/output allowance was measured.",
         ],
