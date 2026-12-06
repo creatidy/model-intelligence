@@ -198,6 +198,29 @@ local execution support, universal quality or a routing decision.
 
 ## Local Development
 
+For [Strata Qwen4 Compact task fit (#60)](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/60), use
+`uv run --no-sync python -m tools.strata_qwen4_compact DIRECTORY` with a dedicated,
+existing output directory. It reconstructs the native `/2` cut offline and prints
+a JSON display result bound to its digest. Neither the result nor the evidence can
+admit a route. The existing `mi-evidence inspect` and `export` read the evidence cut
+without any operator-envelope changes. `--probe-request` only prints the synthetic
+body; it never sends a request.
+
+The bounded task set comprises one streamed fixed-marker reply and one approved
+read-only file-marker tool call plus result through [SR #281][strata-pilot], reused
+from that qualification, and one 256-row synthetic chat fixture directly on
+Strata. The direct probe checked both endpoint sentinels, with 64 requested output
+tokens, a 60-second timeout and no retry. It returned both sentinels after 4425
+input tokens with zero cached tokens and 14 generated tokens. These are separate
+path-specific samples, not a coding-quality benchmark or a measured context limit.
+The routed receipt cannot attest weights; 262144 is configuration metadata only.
+SR's `strata-local` preset owns its compatibility checks. It does not import these
+capabilities or promote the probe to a hard limit: at the [inspected Router cut][strata-sr],
+the no-effort runtime binding is specifically for Ollama chat, not Strata.
+
+[strata-pilot]: https://forgejo.creatidy.com/Creatidy/scarcity-router/pulls/282
+[strata-sr]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/d9df3db303773bc3c52b1978855e36c37ed03f53/scarcity_router/mi_consumer.py#L74-L110
+
 Offline operator views (no source fetching, publication writes or commands):
 
 ```sh
