@@ -213,10 +213,27 @@ Strata. The direct probe checked both endpoint sentinels, with 64 requested outp
 tokens, a 60-second timeout and no retry. It returned both sentinels after 4425
 input tokens with zero cached tokens and 14 generated tokens. These are separate
 path-specific samples, not a coding-quality benchmark or a measured context limit.
+That 64-token request is specific to the historical #60 synthetic sentinel probe;
+it is not a #62 task-fit ceiling or acceptance requirement.
 The routed receipt cannot attest weights; 262144 is configuration metadata only.
 SR's `strata-local` preset owns its compatibility checks. It does not import these
 capabilities or promote the probe to a hard limit: at the [inspected Router cut][strata-sr],
 the no-effort runtime binding is specifically for Ollama chat, not Strata.
+
+For [issue #62 task-fit limits](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/62),
+use `uv run --no-sync python -m tools.strata_qwen4_compact_issue62 RECEIPT OUTPUT_DIRECTORY`
+with a separately retained Kilo run receipt and a dedicated existing output directory.
+This command is offline and publishes native `/2` direct-usage and Router-admission
+evidence plus a `task-fit-<receipt-sha256>.json` display report, both in the external
+output directory. The report is `not-established`, not an admission signal. The
+reviewed sample is one direct
+Kilo Chat Completions response to a safe Foundry #5 summary/port-validation task. The
+same SR request was rejected with `output_limit_unknown` before Strata inference
+because the isolated test resource had no output-limit evidence; this is not a claim
+that the existing Foundry WSL Router rejects every Strata task. The original Foundry
+#5 prompt/answer is not retained, SR language quality and tool continuity are
+unverified, and this result grants no routing authority, model-defect attribution,
+measured capacity or installed consumer acceptance.
 
 [strata-pilot]: https://forgejo.creatidy.com/Creatidy/scarcity-router/pulls/282
 [strata-sr]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/d9df3db303773bc3c52b1978855e36c37ed03f53/scarcity_router/mi_consumer.py#L74-L110
