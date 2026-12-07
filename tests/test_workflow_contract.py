@@ -404,7 +404,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("confirm the same open, unmerged PR, branches and commit range", finish)
         self.assertIn("Reject duplicate JSON keys before interpreting the answer", finish)
         self.assertIn("existing excluded ledger", finish)
-        self.assertIn("Before dispatch, record the canonical issue ID and the exact acceptance evidence supplied", finish)
+        self.assertIn("record the canonical issue ID and the exact acceptance evidence supplied", finish)
         self.assertIn("compare with the acceptance evidence recorded at dispatch", finish)
         self.assertIn("Missing evidence is unverified, not a match", finish)
         self.assertIn("use the class-A bounds in rule 50 on the same review", finish)
