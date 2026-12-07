@@ -16,7 +16,7 @@ Delivery budget: at most 10 whole-PR review invocations per issue delivery,
 INCLUDING the initial review, COMMENT, invalidated reviews and corrected retries.
 Before the first review verify `.task_progress.md` is Git-locally excluded, then
 append a delivery ledger keyed by issue/PR (and `/loop` invocation ID if applicable).
-Before EVERY task dispatch reserve/persist the next review ordinal, frozen SHAs
+Before EVERY whole-PR review dispatch reserve/persist the next review ordinal, frozen SHAs
 and pending result. Record returned verdict, remediation commits and checks.
 Reinvoking `/finish-pr`, changing phase, reviewer task, model or session MUST reuse
 the same delivery counter, not initialize zero. If prior dispatch/count recovery
@@ -52,7 +52,7 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    implementer research conclusions are not independent source verification.
    Do not supply past findings, implementation reasoning or a requested outcome.
    The agent owns the result contract/model. Parse its JSON and require the exact
-   frozen SHAs and valid field types/verdict. Consume returned findings directly.
+   frozen SHAs and valid field types/verdict under the reviewer contract.
    Recheck local HEAD/clean status; a changed or dirty checkout invalidates review.
 4. Re-fetch PR metadata and canonical develop. APPROVE with empty findings,
    matching current HEAD/base SHAs, clean checkout, successful required validation
@@ -61,9 +61,55 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    failures and apply rule 50: change a relevant condition/strategy before the next
    counted fresh whole-PR review. Re-freeze current authorized objects; unexplained
    concurrent changes must not be raced or overwritten. Preserve all ordinals.
-5. REQUEST_CHANGES: independently check each finding against the reviewer contract's
-   blocking threshold and accepted scope and authority. Record a brief evidence-based
-   reason for disputing a finding; do not patch advisory, speculative or out-of-scope
+
+    A valid current `APPROVE` never dispatches the architect. For a valid current
+    `REQUEST_CHANGES` or `COMMENT`, assess the original review before choosing
+    any response. Missing, malformed or stale review stays on the technical or
+    currentness path above, not the architecture path. On reentry, recover the
+    outstanding review before dispatching another reviewer; apply this same gate
+    to an outstanding current non-APPROVE result before acting on it.
+
+    - Unless there is a reusable assessment below, dispatch a foreground native
+      `task` with `subagent_type: review-architect` in the same frozen checkout.
+      Supply the original review JSON and ordinal, assigned reviewer mandate,
+      accepted issue and criteria, exact PR/HEAD/base/merge-base, relevant frozen
+      diff excerpts and source, contract and architecture pointers. Do not supply
+      a desired outcome or edit/switch the candidate while the architect runs.
+    - After return and before reusing a saved assessment, read the actual local
+      branch and HEAD and require a clean checkout on the selected PR branch at
+      the frozen HEAD. Re-fetch canonical PR metadata and develop; require the
+      same open, unmerged canonical PR targeting develop, matching head branch,
+      HEAD/base and merge base. Recheck that the linked issue and applicable
+      acceptance have not changed. A different local branch or HEAD is stale even
+      if the checkout is clean and the echoed SHAs match. On mismatch, do not
+      act on the assessment; use the stale-candidate recovery above.
+    - Validate echoed ordinal, SHAs and verdict, field types, dispositions and
+      assessment references. Require exactly one assessment per original finding
+      and per material concern in COMMENT limitations, even when judged immaterial
+      by the architect; reject duplicate or unknown references. Accept empty
+      assessments only when there are no concerns to assess. Accept `NEEDS_EVIDENCE`
+      only with verified facts, an identified gap and a concrete next check.
+      Reject technically prevented or incomplete coverage even if the JSON is valid.
+    - Record advice and technical attempts beside the original review in the
+      existing delivery ledger. Reuse completed advice only for the same exact
+      review record and still-applicable accepted criteria after those checks.
+      Missing or unusable assessment is a class-A execution issue: use rule 50's
+      bounded recovery on the same review, checking native agent availability
+      after workspace reload if authorized and available. Then stop `BLOCKED` if
+      no authorized recovery remains. Do not substitute self-assessment or spend
+      a new whole-PR review ordinal to bypass the gate; assessment itself does not
+      consume a whole-PR review ordinal.
+
+    Verify cited evidence and resolve obtainable evidence gaps before acting.
+    Advice cannot change the verdict or grant authority. Follow step 5 for an
+    evidenced in-scope defect, including one identified in `COMMENT`; escalate
+    genuine owner commitments under rule 50's class-B gate. Never change accepted
+    criteria or infer approval from disagreement. This gate also applies in
+    `/loop` FINISH; standalone `/review-pr` is unchanged.
+5. REQUEST_CHANGES (or a verified defect from COMMENT): independently check each
+   finding against the reviewer contract's blocking threshold, accepted scope and
+   authority. Record a brief evidence-based reason for disputing a finding;
+   do not patch advisory, speculative or out-of-scope
    items. Prefer one small correction for a shared root cause, not one patch per report.
    Genuine incompatible acceptance, architecture or material scope decisions
    yield OWNER_DECISION_NEEDED with concrete alternatives. Confirm actionable
@@ -90,9 +136,9 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    especially substantial new semantic/architectural defects in M0 proofs. Never
    reset the issue delivery's review count or patch indefinitely. The ceiling is
    not a target: stop as soon as an owner decision is clearly required.
-8. COMMENT: distinguish delivered defects, review infrastructure failure and
-   evidence-based disagreement/uncertainty. Repair class-A execution or use another
-   available authorized independent native path automatically within rule 50's
+8. COMMENT: after architecture assessment, distinguish delivered defects, review
+   infrastructure failure and evidence-based disagreement/uncertainty. Repair
+   class-A execution or use another available authorized independent native path automatically within rule 50's
    technical bound and the same 10-review ceiling. Resolve judgment through accepted
    criteria/evidence; OWNER_DECISION_NEEDED requires the five recorded escalation
    elements and an actual owner commitment. BLOCKED requires exhausted authorized
