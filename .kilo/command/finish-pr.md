@@ -62,50 +62,60 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    counted fresh whole-PR review. Re-freeze current authorized objects; unexplained
    concurrent changes must not be raced or overwritten. Preserve all ordinals.
 
-    A valid current `APPROVE` never dispatches the architect. For a valid current
-    `REQUEST_CHANGES` or `COMMENT`, assess the original review before choosing
-    any response. Missing, malformed or stale review stays on the technical or
-    currentness path above, not the architecture path. On reentry, recover the
-    outstanding review before dispatching another reviewer; apply this same gate
-    to an outstanding current non-APPROVE result before acting on it.
+   **Response gate.** Only a valid, still-current `REQUEST_CHANGES` or `COMMENT`
+   enters this gate. Return an exact `APPROVE` without consulting an architect.
+   Absent, invalid or superseded reviews take the recovery path above. If an
+   invocation resumes with a pending response to a current review, finish this
+   gate for that review before requesting another whole-PR review.
 
-    - Unless there is a reusable assessment below, dispatch a foreground native
-      `task` with `subagent_type: review-architect` in the same frozen checkout.
-      Supply the original review JSON and ordinal, assigned reviewer mandate,
-      accepted issue and criteria, exact PR/HEAD/base/merge-base, relevant frozen
-      diff excerpts and source, contract and architecture pointers. Do not supply
-      a desired outcome or edit/switch the candidate while the architect runs.
-    - After return and before reusing a saved assessment, read the actual local
-      branch and HEAD and require a clean checkout on the selected PR branch at
-      the frozen HEAD. Re-fetch canonical PR metadata and develop; require the
-      same open, unmerged canonical PR targeting develop, matching head branch,
-      HEAD/base and merge base. Recheck that the linked issue and applicable
-      acceptance have not changed. A different local branch or HEAD is stale even
-      if the checkout is clean and the echoed SHAs match. On mismatch, do not
-      act on the assessment; use the stale-candidate recovery above.
-    - Validate echoed ordinal, SHAs and verdict, field types, dispositions and
-      assessment references. Require exactly one assessment per original finding
-      and per material concern in COMMENT limitations, even when judged immaterial
-      by the architect; reject duplicate or unknown references. Accept empty
-      assessments only when there are no concerns to assess. Accept `NEEDS_EVIDENCE`
-      only with verified facts, an identified gap and a concrete next check.
-      Reject technically prevented or incomplete coverage even if the JSON is valid.
-    - Record advice and technical attempts beside the original review in the
-      existing delivery ledger. Reuse completed advice only for the same exact
-      review record and still-applicable accepted criteria after those checks.
-      Missing or unusable assessment is a class-A execution issue: use rule 50's
-      bounded recovery on the same review, checking native agent availability
-      after workspace reload if authorized and available. Then stop `BLOCKED` if
-      no authorized recovery remains. Do not substitute self-assessment or spend
-      a new whole-PR review ordinal to bypass the gate; assessment itself does not
-      consume a whole-PR review ordinal.
+   Build a concern list from the original JSON without changing it: use `F1`,
+   `F2`, etc. for findings in array order. For `COMMENT`, enumerate each distinct
+   material concern within each limitation in text order: for example `L1.1`
+   and `L1.2` are two concerns in the first limitation. Include the relevant
+   original text for each ID. Materiality here is a reason to assess a concern,
+   not a decision that it is a supported blocker. Retain the list with the
+   review record and check it against the original on reentry.
 
-    Verify cited evidence and resolve obtainable evidence gaps before acting.
-    Advice cannot change the verdict or grant authority. Follow step 5 for an
-    evidenced in-scope defect, including one identified in `COMMENT`; escalate
-    genuine owner commitments under rule 50's class-B gate. Never change accepted
-    criteria or infer approval from disagreement. This gate also applies in
-    `/loop` FINISH; standalone `/review-pr` is unchanged.
+   Obtain advice with a foreground `task`, `subagent_type: review-architect`,
+   unless that review already has complete advice. Send the unchanged review,
+   ordinal, concern list, reviewer mandate, issue criteria, PR identity and
+   HEAD/base/merge-base, and relevant candidate diff and contract pointers.
+   Keep the checkout frozen while the task is active. Do not steer its answer.
+
+   To use either a fresh or a saved answer, first inspect local branch, HEAD
+   and worktree status; all three must match the clean PR checkout frozen in
+   step 2. Independently refresh Forgejo PR and canonical develop evidence and
+   confirm the same open, unmerged PR, branches and commit range, with unchanged
+   linked issue acceptance. The agent's echoed commit IDs cannot establish
+   currentness. On drift, discard the advice for action and resolve currentness
+   before proceeding. Reject duplicate JSON keys before interpreting the answer.
+   Check the answer against the role's output contract and
+   the original review's identity. Require one decision for every concern ID,
+   without missing, duplicate or unlisted IDs. A multi-concern limitation is
+   complete only when each of its IDs is answered; a blocked or partial answer
+   cannot authorize a response even when it parses.
+
+   Store the answer and any recovery attempts next to that review in the
+   existing excluded ledger. For unavailable, malformed or incomplete advice,
+   use the class-A bounds in rule 50 on the same review (for example diagnose
+   native role discovery after a permitted workspace reload). Stop `BLOCKED`
+   if no authorized route remains. Do not replace advice with self-assessment
+   or request a new whole-PR review to skip the gate. This is not a review slot.
+
+   Check the advice against source evidence; the primary owns the response.
+   Apply these routes, also when FINISH is called by `/loop`:
+
+   - `IN_SCOPE_FIX`: apply step 5 only for a verified defect in accepted scope.
+   - `NO_MATERIAL_FINDING`: explain the rejection; do not patch that concern.
+   - `NEEDS_EVIDENCE`: pursue the concrete authorized check before deciding;
+     do not patch on an unresolved hypothesis. Follow step 8 for uncertainty.
+   - `OWNER_DECISION_NEEDED`: use rule 50's class-B gate for a genuine owner
+     commitment; present options and consequences, not a unilateral scope change.
+
+   Resolve any material evidence gaps and ownership decisions before editing
+   for other concerns in the same review. None of these routes substitutes for a
+   verdict or grants approval or new authority. Standalone `/review-pr` does not
+   use this gate.
 5. REQUEST_CHANGES (or a verified defect from COMMENT): independently check each
    finding against the reviewer contract's blocking threshold, accepted scope and
    authority. Record a brief evidence-based reason for disputing a finding;

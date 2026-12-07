@@ -388,42 +388,46 @@ class WorkflowContractTests(unittest.TestCase):
         }
         selected = [number for number, body in steps.items() if "subagent_type: review-architect" in body]
         self.assertEqual(selected, ["4"])
-        self.assertIn("`APPROVE` never dispatches the architect", steps["4"])
-        self.assertIn("`REQUEST_CHANGES` or `COMMENT`, assess the original review", steps["4"])
-        self.assertIn("not the architecture path", steps["4"])
+        self.assertIn("Return an exact `APPROVE` without consulting an architect", steps["4"])
+        self.assertIn("Only a valid, still-current `REQUEST_CHANGES` or `COMMENT` enters this gate", steps["4"])
+        self.assertIn("Absent, invalid or superseded reviews take the recovery path above", steps["4"])
         self.assertIn("after architecture assessment", steps["8"])
         self.assertNotIn("review-architect", text(".kilo/command/review-pr.md"))
         self.assertIn("architecture assessment gate in `/finish-pr` before any response", text(".kilo/command/loop.md"))
 
     def test_finish_checks_reused_advice_as_strictly_as_new_advice(self) -> None:
         finish = text(".kilo/command/finish-pr.md")
-        self.assertIn("After return and before reusing a saved assessment", finish)
-        self.assertIn("actual local branch and HEAD", finish)
-        self.assertIn("require a clean checkout on the selected PR branch at the frozen HEAD", finish)
-        self.assertIn("same open, unmerged canonical PR targeting develop", finish)
-        self.assertIn("head branch, HEAD/base and merge base", finish)
-        self.assertIn("exactly one assessment per original finding and per material concern", finish)
-        self.assertIn("reject duplicate or unknown references", finish)
-        self.assertIn("Reject technically prevented or incomplete coverage even if the JSON is valid", finish)
-        self.assertIn("existing delivery ledger", finish)
-        self.assertIn("bounded recovery on the same review", finish)
-        self.assertIn("a new whole-PR review ordinal to bypass the gate", finish)
+        self.assertIn("either a fresh or a saved answer, first inspect local branch, HEAD and worktree status", finish)
+        self.assertIn("all three must match the clean PR checkout frozen in step 2", finish)
+        self.assertIn("confirm the same open, unmerged PR, branches and commit range", finish)
+        self.assertIn("Reject duplicate JSON keys before interpreting the answer", finish)
+        self.assertIn("existing excluded ledger", finish)
+        self.assertIn("use the class-A bounds in rule 50 on the same review", finish)
+        self.assertIn("replace advice with self-assessment or request a new whole-PR review to skip the gate", finish)
+
+    def test_multi_concern_comment_demands_every_id_not_one_per_limitation(self) -> None:
+        finish = text(".kilo/command/finish-pr.md")
+        role = text(".kilo/agents/review-architect.md")
+        self.assertIn("`L1.1` and `L1.2` are two concerns in the first limitation", finish)
+        self.assertIn("refer to different concerns from the same COMMENT limitation; assess them separately", role)
+        self.assertIn("Require one decision for every concern ID, without missing, duplicate or unlisted IDs", finish)
+        self.assertIn("complete only when each of its IDs is answered", finish)
+        self.assertIn("a blocked or partial answer cannot authorize a response", finish)
+        self.assertIn("A complete answer has no blocked entries and covers every requested ID", role)
 
     def test_architect_answers_concerns_without_inheriting_reviewer_authority(self) -> None:
-        role = text(".kilo/agents/review-architect.md")
-        self.assertEqual(
-            re.findall(r"- `([A-Z_]+)`:", role),
-            ["IN_SCOPE_FIX", "NO_MATERIAL_FINDING", "NEEDS_EVIDENCE", "OWNER_DECISION_NEEDED"],
-        )
-        self.assertIn("within the reviewer mandate", role)
-        self.assertIn("name the owning boundary", role)
-        self.assertIn("a concrete authorized check that could resolve it", role)
-        self.assertIn("distinct options and consequences", role)
-        finish = text(".kilo/command/finish-pr.md")
-        self.assertIn("Follow step 5 for an evidenced in-scope defect", finish)
-        self.assertIn("resolve obtainable evidence gaps before acting", finish)
-        self.assertIn("under rule 50's class-B gate", finish)
-        self.assertIn("Advice cannot change the verdict or grant authority", finish)
+        docs = [text(path) for path in (".kilo/agents/review-architect.md", ".kilo/command/finish-pr.md")]
+        advice, routes = (dict(re.findall(r"- `([A-Z_]+)`: (.*?)(?= - `|\Z)", doc)) for doc in docs)
+        self.assertIn("defect is verified on a supported path", advice["IN_SCOPE_FIX"])
+        self.assertIn("step 5 only for a verified defect in accepted scope", routes["IN_SCOPE_FIX"])
+        self.assertIn("out-of-mandate or immaterial concern", advice["NO_MATERIAL_FINDING"])
+        self.assertIn("do not patch that concern", routes["NO_MATERIAL_FINDING"])
+        self.assertIn("what is verified from what is unknown", advice["NEEDS_EVIDENCE"])
+        self.assertIn("do not patch on an unresolved hypothesis", routes["NEEDS_EVIDENCE"])
+        self.assertIn("A shared cause can still be resolved within the existing contract", docs[0])
+        self.assertIn("materially distinct options and consequences", advice["OWNER_DECISION_NEEDED"])
+        self.assertIn("use rule 50's class-B gate for a genuine owner commitment", routes["OWNER_DECISION_NEEDED"])
+        self.assertIn("None of these routes substitutes for a verdict or grants approval or new authority", docs[1])
 
     def test_architect_frontmatter_denies_unlisted_tools(self) -> None:
         _, frontmatter, _ = (ROOT / ".kilo/agents/review-architect.md").read_text().split("---", 2)
