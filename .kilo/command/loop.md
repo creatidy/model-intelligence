@@ -222,6 +222,8 @@ AGENTS.md's conversational-independence policy, and return the existing structur
 JSON verdict/result.
 Any HEAD/base change invalidates approval and requires a new counted review.
 
+For a valid current non-APPROVE, apply the architecture assessment gate in
+`/finish-pr` before any response.
 REQUEST_CHANGES: apply finish-pr's blocking threshold and disagreement rules. Fix
 confirmed in-scope blockers with proportionate regression evidence, validate,
 commit normally and push the SAME PR,
