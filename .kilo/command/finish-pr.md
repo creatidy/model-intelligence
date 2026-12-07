@@ -57,9 +57,9 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
 4. Re-fetch PR metadata and canonical develop. APPROVE with empty findings,
    matching current HEAD/base SHAs, clean checkout, successful required validation
    and still open/unmerged develop target yields READY_TO_MERGE / APPROVE. Never merge.
-   Changed HEAD/base invalidates approval. Diagnose stale/malformed/infrastructure
-   failures and apply rule 50: change a relevant condition/strategy before the next
-   counted fresh whole-PR review. Re-freeze current authorized objects; unexplained
+   Changed HEAD/base invalidates approval. For absent, invalid or superseded
+   results, diagnose the failure under rule 50: change a relevant condition or
+   strategy before the next counted whole-PR review. Re-freeze current authorized objects; unexplained
    concurrent changes must not be raced or overwritten. Preserve all ordinals.
 
    **Response gate.** Only a valid, still-current `REQUEST_CHANGES` or `COMMENT`
@@ -67,6 +67,8 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    Absent, invalid or superseded reviews take the recovery path above. If an
    invocation resumes with a pending response to a current review, finish this
    gate for that review before requesting another whole-PR review.
+   A valid current `COMMENT` reporting an infrastructure limitation still enters
+   the gate; handle the infrastructure issue under step 8 after assessment.
 
    Build a concern list from the original JSON without changing it: use `F1`,
    `F2`, etc. for findings in array order. For both `REQUEST_CHANGES` and
@@ -83,14 +85,21 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    unless that review already has complete advice. Send the unchanged review,
    ordinal, concern list, reviewer mandate, issue criteria, PR identity and
    HEAD/base/merge-base, and relevant candidate diff and contract pointers.
+   Before dispatch, record the canonical issue ID and the exact acceptance
+   evidence supplied (issue title/body and any binding decision comments with
+   their IDs and contents) with the concern list in the excluded ledger. This
+   record binds advice to its inputs; it is not acceptance authority.
    Keep the checkout frozen while the task is active. Do not steer its answer.
 
    To use either a fresh or a saved answer, first inspect local branch, HEAD
    and worktree status; all three must match the clean PR checkout frozen in
    step 2. Independently refresh Forgejo PR and canonical develop evidence and
-   confirm the same open, unmerged PR, branches and commit range, with unchanged
-   linked issue acceptance. The agent's echoed commit IDs cannot establish
-   currentness. On drift, discard the advice for action and resolve currentness
+   confirm the same open, unmerged PR, branches and commit range. Fetch the
+   linked issue and binding decisions afresh from Forgejo and compare with the
+   acceptance evidence recorded at dispatch. Missing evidence is unverified,
+   not a match; never reconstruct it from the current issue alone. Do not use
+   stale advice or silently proceed on changed acceptance. The agent's echoed
+   commit IDs cannot establish currentness. On drift, discard the advice for action and resolve currentness
    before proceeding. Reject duplicate JSON keys before interpreting the answer.
    Check the answer against the role's output contract and
    the original review's identity. Require one decision for every concern ID,

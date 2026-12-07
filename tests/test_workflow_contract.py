@@ -391,6 +391,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("Return an exact `APPROVE` without consulting an architect", steps["4"])
         self.assertIn("Only a valid, still-current `REQUEST_CHANGES` or `COMMENT` enters this gate", steps["4"])
         self.assertIn("Absent, invalid or superseded reviews take the recovery path above", steps["4"])
+        self.assertIn("`COMMENT` reporting an infrastructure limitation still enters the gate", steps["4"])
+        self.assertIn("handle the infrastructure issue under step 8 after assessment", steps["4"])
         self.assertIn("after architecture assessment", steps["8"])
         self.assertNotIn("review-architect", text(".kilo/command/review-pr.md"))
         self.assertIn("architecture assessment gate in `/finish-pr` before any response", text(".kilo/command/loop.md"))
@@ -402,6 +404,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("confirm the same open, unmerged PR, branches and commit range", finish)
         self.assertIn("Reject duplicate JSON keys before interpreting the answer", finish)
         self.assertIn("existing excluded ledger", finish)
+        self.assertIn("Before dispatch, record the canonical issue ID and the exact acceptance evidence supplied", finish)
+        self.assertIn("compare with the acceptance evidence recorded at dispatch", finish)
+        self.assertIn("Missing evidence is unverified, not a match", finish)
         self.assertIn("use the class-A bounds in rule 50 on the same review", finish)
         self.assertIn("replace advice with self-assessment or request a new whole-PR review to skip the gate", finish)
 
