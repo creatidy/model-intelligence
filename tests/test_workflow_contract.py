@@ -409,11 +409,17 @@ class WorkflowContractTests(unittest.TestCase):
         finish = text(".kilo/command/finish-pr.md")
         role = text(".kilo/agents/review-architect.md")
         self.assertIn("`L1.1` and `L1.2` are two concerns in the first limitation", finish)
-        self.assertIn("refer to different concerns from the same COMMENT limitation; assess them separately", role)
+        self.assertIn("refer to different concerns from the same limitation entry; assess them separately", role)
         self.assertIn("Require one decision for every concern ID, without missing, duplicate or unlisted IDs", finish)
         self.assertIn("complete only when each of its IDs is answered", finish)
         self.assertIn("a blocked or partial answer cannot authorize a response", finish)
         self.assertIn("A complete answer has no blocked entries and covers every requested ID", role)
+
+    def test_request_changes_can_require_a_fix_and_an_independent_owner_decision(self) -> None:
+        finish = text(".kilo/command/finish-pr.md")
+        self.assertIn("For both `REQUEST_CHANGES` and `COMMENT`, enumerate each distinct material concern", finish)
+        self.assertIn("separate owner decision in its first limitation, include both `F1` and `L1.1`", finish)
+        self.assertIn("Do not assign IDs to merely advisory or informational notes", finish)
 
     def test_architect_answers_concerns_without_inheriting_reviewer_authority(self) -> None:
         docs = [text(path) for path in (".kilo/agents/review-architect.md", ".kilo/command/finish-pr.md")]

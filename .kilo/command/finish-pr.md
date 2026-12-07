@@ -69,10 +69,13 @@ delivery; STOP_REVISE still requires an explicit owner decision, not a new PR/na
    gate for that review before requesting another whole-PR review.
 
    Build a concern list from the original JSON without changing it: use `F1`,
-   `F2`, etc. for findings in array order. For `COMMENT`, enumerate each distinct
-   material concern within each limitation in text order: for example `L1.1`
-   and `L1.2` are two concerns in the first limitation. Include the relevant
-   original text for each ID. Materiality here is a reason to assess a concern,
+   `F2`, etc. for findings in array order. For both `REQUEST_CHANGES` and
+   `COMMENT`, enumerate each distinct material concern within each limitation in
+   text order: for example `L1.1` and `L1.2` are two concerns in the first
+   limitation. If `REQUEST_CHANGES` has a local blocker and a separate owner
+   decision in its first limitation, include both `F1` and `L1.1`. Do not assign
+   IDs to merely advisory or informational notes. Include the relevant original
+   text for each ID. Materiality here is a reason to assess a concern,
    not a decision that it is a supported blocker. Retain the list with the
    review record and check it against the original on reentry.
 

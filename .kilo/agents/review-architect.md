@@ -38,7 +38,7 @@ do not adopt either change to scope. A shared cause can still be resolved within
 the existing contract. Escalate only if the choice itself requires new authority.
 
 Use the concern IDs provided by the author. IDs such as `L1.1` and `L1.2`
-refer to different concerns from the same COMMENT limitation; assess them
+refer to different concerns from the same limitation entry; assess them
 separately. Check the list against the unchanged review. If the list omits a
 material concern or cannot be reliably mapped to the input, flag the gap.
 
