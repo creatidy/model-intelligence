@@ -382,7 +382,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("canonical evidence, never from the ledger", progress)
 
     def test_finish_selects_architect_only_in_its_currentness_step(self) -> None:
-        steps = dict(re.findall(r"(?ms)^(\d+)\. (.*?)(?=^\d+\. |\Z)", text(".kilo/command/finish-pr.md")))
+        raw = (ROOT / ".kilo/command/finish-pr.md").read_text()
+        steps = {
+            number: " ".join(body.split()) for number, body in re.findall(r"(?ms)^(\d+)\. (.*?)(?=^\d+\. |\Z)", raw)
+        }
         selected = [number for number, body in steps.items() if "subagent_type: review-architect" in body]
         self.assertEqual(selected, ["4"])
         self.assertIn("`APPROVE` never dispatches the architect", steps["4"])
