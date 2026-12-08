@@ -165,6 +165,8 @@ def receipt_set_fixture() -> dict[str, object]:
             "session_id": "redacted-text-sr-session",
             "observed_at": "2026-12-08T00:06:43.216+00:00",
             "prompt_sha256": text_hash,
+            "route_profile": "isolated-temporary-SR-text-unready",
+            "output_limit_evidence": "not-assessed",
             "http_status": 503,
             "error_code": "no_eligible_target",
             "error_message": "no authorized execution target satisfies this request",
@@ -213,6 +215,8 @@ def receipt_set_fixture() -> dict[str, object]:
             "session_id": "redacted-code-sr-session",
             "observed_at": "2026-12-08T00:18:13.901+00:00",
             "prompt_sha256": code_hash,
+            "route_profile": "isolated-temporary-SR-code-health-checked",
+            "output_limit_evidence": "not-assessed",
             "http_status": 503,
             "error_code": "no_eligible_target",
             "error_message": "no authorized execution target satisfies this request",
@@ -279,6 +283,10 @@ def receipt_set_fixture() -> dict[str, object]:
             (
                 "No reallocated SR attempt produced a model response; the first no_eligible_target attempt "
                 "preceded resource readiness verification."
+            ),
+            (
+                "The text and coding requests used separate temporary Router stores; "
+                "they do not prove one stable route profile."
             ),
             "No context or output capacity was measured.",
             "The exact earlier Foundry #5 prompt/output is unavailable.",

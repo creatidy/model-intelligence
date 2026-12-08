@@ -236,12 +236,13 @@ response was inspected but not executed. The mixed request reached SR output-lim
 admission and was rejected before Strata. The text SR attempt preceded the temporary
 resource connection test and is setup-limited; the coding SR request still returned
 `no_eligible_target` after the resource tested fresh/available/eligible. Neither SR
-request produced model output, and the exact code-route selection reason is
-unresolved. These temporary-profile results do not characterize the existing Foundry
-WSL Router. Task fit remains `not-established`; the original Foundry #5 prompt/answer,
-SR language quality, tool continuity, and model capacity remain unverified. The cut
-grants no routing authority, model-defect attribution, or installed consumer
-acceptance.
+request produced model output, so output-limit admission was not assessed for those
+two cases. The text and coding requests used separate temporary Router stores, and
+the exact code-route selection reason is unresolved. These temporary-profile results
+do not characterize the existing Foundry WSL Router. Task fit remains
+`not-established`; the original Foundry #5 prompt/answer, SR language quality, tool
+continuity, and model capacity remain unverified. The cut grants no routing authority,
+model-defect attribution, or installed consumer acceptance.
 
 [strata-pilot]: https://forgejo.creatidy.com/Creatidy/scarcity-router/pulls/282
 [strata-sr]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/d9df3db303773bc3c52b1978855e36c37ed03f53/scarcity_router/mi_consumer.py#L74-L110

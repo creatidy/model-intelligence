@@ -311,7 +311,6 @@ def _validate_receipt(receipt: dict[str, object]) -> None:
         or routed["target_endpoint"] != "http://127.0.0.1:8080"
         or routed["loaded_revision_attested"] is not False
         or routed["resource_output_limit_tokens"] is not None
-        or routed["output_limit_evidence"] != "unknown"
         or routed["configured_strata_endpoint"] != "http://127.0.0.1:8080"
         or routed["strata_request_count_delta"] != 0
         or routed["response"] is not None
@@ -320,6 +319,7 @@ def _validate_receipt(receipt: dict[str, object]) -> None:
     if routed["error_code"] == "output_limit_unknown":
         if (
             routed["http_status"] != 400
+            or routed["output_limit_evidence"] != "unknown"
             or routed["resource_context_admission_tokens"] != 8192
             or routed["context_limit_semantics"] != "temporary input guard only; not a measured model capacity"
         ):
@@ -327,6 +327,7 @@ def _validate_receipt(receipt: dict[str, object]) -> None:
     elif routed["error_code"] == "no_eligible_target":
         if (
             routed["http_status"] != 503
+            or routed["output_limit_evidence"] != "not-assessed"
             or routed["error_message"] != "no authorized execution target satisfies this request"
             or routed["context_limit_semantics"]
             != "Router admin input limit; route did not reach model capability admission"
