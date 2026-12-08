@@ -221,19 +221,27 @@ capabilities or promote the probe to a hard limit: at the [inspected Router cut]
 the no-effort runtime binding is specifically for Ollama chat, not Strata.
 
 For [issue #62 task-fit limits](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/62),
-use `uv run --no-sync python -m tools.strata_qwen4_compact_issue62 RECEIPT OUTPUT_DIRECTORY`
-with a separately retained Kilo run receipt and a dedicated existing output directory.
-This command is offline and publishes native `/2` direct-usage and Router-admission
-evidence plus a `task-fit-<receipt-sha256>.json` display report, both in the external
-output directory. The report is `not-established`, not an admission signal. The
-reviewed sample is one direct
-Kilo Chat Completions response to a safe Foundry #5 summary/port-validation task. The
-same SR request was rejected with `output_limit_unknown` before Strata inference
-because the isolated test resource had no output-limit evidence; this is not a claim
-that the existing Foundry WSL Router rejects every Strata task. The original Foundry
-#5 prompt/answer is not retained, SR language quality and tool continuity are
-unverified, and this result grants no routing authority, model-defect attribution,
-measured capacity or installed consumer acceptance.
+use `uv run --no-sync python -m tools.strata_qwen4_compact_issue62 TASK_SET_RECEIPT OUTPUT_DIRECTORY`
+with a sanitized receipt set and dedicated existing output directory. This offline
+command publishes a native `/2` cut with per-task direct-usage and Router-admission
+evidence plus `task-fit-<receipt-set-sha256>.json`. A set must preserve the matched
+prompt hash and model/client generation settings for every direct/SR pair, with
+distinct text and coding cases; endpoint/authorization differ by path, and local
+session IDs must be redacted before publication.
+
+The current three-case set contains one mixed Foundry #5 summary/validator task plus
+separate text-only and coding-only tasks. Direct responses are single observations;
+the new text response added unrequested English status/recommendations, and the code
+response was inspected but not executed. The mixed request reached SR output-limit
+admission and was rejected before Strata. The text SR attempt preceded the temporary
+resource connection test and is setup-limited; the coding SR request still returned
+`no_eligible_target` after the resource tested fresh/available/eligible. Neither SR
+request produced model output, and the exact code-route selection reason is
+unresolved. These temporary-profile results do not characterize the existing Foundry
+WSL Router. Task fit remains `not-established`; the original Foundry #5 prompt/answer,
+SR language quality, tool continuity, and model capacity remain unverified. The cut
+grants no routing authority, model-defect attribution, or installed consumer
+acceptance.
 
 [strata-pilot]: https://forgejo.creatidy.com/Creatidy/scarcity-router/pulls/282
 [strata-sr]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/d9df3db303773bc3c52b1978855e36c37ed03f53/scarcity_router/mi_consumer.py#L74-L110
