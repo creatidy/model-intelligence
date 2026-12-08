@@ -415,6 +415,13 @@ def comparison_cut(
             ("output_cap", "not-configured"),
         ),
     )
+    task_contexts = {
+        "mixed": "Foundry #5 summary plus is_valid_port code task",
+        "text": "Polish summary only for Foundry #5 acceptance facts",
+        "coding": "Python is_valid_port boundary-validation task",
+    }
+    if category not in task_contexts:
+        raise ValueError("unexpected-scenario-category")
     generated_tokens = cast(int, direct["output_tokens"]) + cast(int, direct["reasoning_tokens"])
     usage = Benchmark(
         f"mi62-direct-kilo-generated-tokens-{scenario_index}",
@@ -423,10 +430,7 @@ def comparison_cut(
             "One Kilo CLI Chat Completions response; visible output plus reasoning usage from the isolated client "
             "session; not a quality or capacity score."
         ),
-        (
-            "Foundry #5 safe summary plus is_valid_port code; Strata default thinking; temperature 0; no explicit "
-            "output cap."
-        ),
+        f"{task_contexts[category]}; Strata default thinking; temperature 0; no explicit output cap.",
         Decimal(generated_tokens),
         "generated_tokens_including_reasoning",
     )

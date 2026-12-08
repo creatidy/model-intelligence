@@ -352,6 +352,13 @@ class StrataCompactIssue62Tests(unittest.TestCase):
             self.assertEqual(len(cut.evidence.observations), 6)
             self.assertEqual(len(cut.evidence.claims), 3)
             self.assertEqual(len({item.observation_id for item in cut.evidence.observations}), 6)
+            benchmark_contexts = [
+                cast(Benchmark, cast(ModelClaim, claim).payload).configuration for claim in cut.evidence.claims
+            ]
+            self.assertIn("Polish summary only", benchmark_contexts[1])
+            self.assertNotIn("is_valid_port", benchmark_contexts[1])
+            self.assertIn("is_valid_port boundary-validation task", benchmark_contexts[2])
+            self.assertNotIn("Foundry #5 summary plus", benchmark_contexts[2])
             reference = CutReference(1, NATIVE_PAYLOAD_SCHEMA, "b" * 64)
             result = task_fit_set_result(receipt_set, digest, reference)
             task_fit = cast(dict[str, object], result["task_fit"])
