@@ -179,11 +179,16 @@ class OperatorTests(unittest.TestCase):
             self.assertTrue(later["facts"]["stale"])
             self.assertNotIn("statement:future", later["facts"]["future"])
 
-    def test_empty_corrupt_health_and_invalid_retained_cut_are_explicit(self) -> None:
+    def test_publication_state_is_independent_of_missing_or_unsupported_health(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             view = json.loads(canonical(snapshot(root, instance="owned", at=T, max_bytes=65536)))
             self.assertEqual(view["publication"]["state"], "empty")
+            self.assertEqual(view["health"]["state"], "missing")
+            public = cut(claim())
+            _ = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=65536)
+            view = json.loads(canonical(snapshot(root, instance="owned", at=T, max_bytes=65536)))
+            self.assertEqual(view["publication"]["state"], "available")
             self.assertEqual(view["health"]["state"], "missing")
             record_refresh_status(root, canonical({"schema": "future/99"}))
             view = json.loads(canonical(snapshot(root, instance="owned", at=T, max_bytes=65536)))

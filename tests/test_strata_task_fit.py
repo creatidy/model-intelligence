@@ -12,7 +12,7 @@ from model_intelligence.contract import NATIVE_PAYLOAD_SCHEMA
 from model_intelligence.evidence import Benchmark, Capability, ModelClaim
 from model_intelligence.producer import retained
 from model_intelligence.publication import CutReference, decode_json_object
-from tools.strata_qwen4_compact import MAX_BYTES, probe_request
+from tools.strata_qwen4_compact import MAX_BYTES
 
 REFERENCE = CutReference(1, NATIVE_PAYLOAD_SCHEMA, "15c790ab5dc570d4b8ee6c59e795e7eaaef4c69bba947f951c55e58a443488a4")
 
@@ -58,7 +58,6 @@ class StrataTaskFitTests(unittest.TestCase):
             timeout=10,
         )
         request = decode_json_object(run.stdout)
-        self.assertEqual(request, probe_request())
         self.assertEqual(request["max_completion_tokens"], 64)
         self.assertIs(request["stream"], False)
         self.assertNotIn("tools", request)

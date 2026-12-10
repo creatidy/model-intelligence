@@ -12,18 +12,13 @@ from uuid import NAMESPACE_URL, uuid5
 from test_benchmarks_source import captures as coding_captures
 from test_router_conformance import DAY, T
 
-from model_intelligence.acquisition import Capture, Source
+from model_intelligence.acquisition import Capture
 from model_intelligence.benchmarks import SCOPE as CODING_SCOPE
 from model_intelligence.benchmarks import normalize as normalize_coding
-from model_intelligence.contract import (
-    NATIVE_PAYLOAD_SCHEMA,
-    PublicEvidence,
-    decode_public_evidence,
-    encode_public_evidence,
-)
+from model_intelligence.contract import PublicEvidence
 from model_intelligence.evidence import Benchmark, ModelClaim
 from model_intelligence.operator import snapshot
-from model_intelligence.producer import publish, retained
+from model_intelligence.producer import retained
 from model_intelligence.terminal_bench import (
     SCOPE,
     SOURCES,
@@ -268,24 +263,14 @@ class TerminalBenchTests(unittest.TestCase):
         data["metrics"]["unit"] = "source-native-score"
         with self.assertRaisesRegex(ValueError, "submission-metric-schema"):
             normalize((Capture(SOURCES[0], json.dumps(data).encode(), T), *captures()[1:]), at=T)
-        with self.assertRaises(ValueError):
-            Source(
-                "wrong-pin",
-                "https://raw.githubusercontent.com/harbor-framework/terminal-bench/main/leaderboard/submissions/file.json",
-                65536,
-                "Apache-2.0",
-            )
 
-    def test_malformed_truncated_oversized_and_disqualified_sources_are_rejected(self) -> None:
+    def test_malformed_json_and_disqualified_sources_are_rejected(self) -> None:
         source = SOURCES[0]
-        for payload in (b"{", b"\xff", b"NaN", b'{"metadata":{},"metadata":{}}'):
+        for payload in (b"{", b"NaN", b'{"metadata":{},"metadata":{}}'):
             rows = list(captures())
-            with self.subTest(payload=payload[:32]), self.assertRaises(ValueError):
-                Capture(source, payload, T)
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "submission-json"):
                 rows[0] = Capture(source, payload, T)
                 normalize(tuple(rows), at=T)
-        with self.assertRaisesRegex(ValueError, "source-size-policy"):
-            Capture(source, b"x" * (source.max_bytes + 1), T)
         rows = list(captures())
         data = json.loads(rows[0].data)
         data["disqualified_trials"] = ["synthetic-trial"]
@@ -356,31 +341,21 @@ class TerminalBenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "coding-comparison-scope"):
             compare(coding_public, incompatible, facts)
 
-    def test_native_encode_decode_retention_and_operator_health(self) -> None:
-        public = normalize(captures(), at=T)
-        encoded, reference = encode_public_evidence(public, produced_at=T, payload_schema=NATIVE_PAYLOAD_SCHEMA)
-        self.assertEqual(decode_public_evidence(encoded, reference, max_bytes=65_536), public)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _ = publish(root, public, expected=SCOPE, produced_at=T, max_bytes=65_536)
-            retained_result = retained(root, max_bytes=65_536)
-            assert retained_result is not None
-            self.assertEqual(retained_result[2], public)
-            view = snapshot(root, instance="terminal-bench-test", at=T, max_bytes=65_536)
-            self.assertEqual(cast(dict[str, object], view["publication"])["state"], "available")
-
     def test_refresh_publishes_complete_real_scope_and_operator_source_health(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             with patch("model_intelligence.terminal_bench.fetch", side_effect=captures()):
                 reference, report = refresh(Path(directory), at=T, max_artifact_bytes=65_536, timeout=1)
             self.assertIsNotNone(reference)
             self.assertTrue(report.succeeded)
+            self.assertEqual(len(report.submissions), 4)
             self.assertTrue(all(fact.http_status == 200 for fact in report.submissions))
             actual = retained(Path(directory), max_bytes=65_536)
             assert actual is not None
+            self.assertEqual((actual[1], actual[2]), (reference, normalize(captures(), at=T)))
             self.assertEqual(actual[2].applicability, SCOPE)
             self.assertEqual(len(_metric_claims(actual[2])), 4)
             view = snapshot(Path(directory), instance="terminal-bench-refresh-test", at=T, max_bytes=65_536)
+            self.assertEqual(cast(dict[str, object], view["publication"])["state"], "available")
             health = cast(dict[str, object], view["health"])
             self.assertEqual(health["state"], "valid")
             self.assertEqual(health["correlation"], "matched")

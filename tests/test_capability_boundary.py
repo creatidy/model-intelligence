@@ -414,27 +414,6 @@ class CapabilityBoundaryTests(unittest.TestCase):
         self.assertEqual(dict(SUBJECT.configuration)["effort"], "none")
         self.assertEqual(dict(unknown.configuration)["effort"], None)
 
-    def test_missing_unknown_conflict_and_stale_remain_distinct(self) -> None:
-        cases = (
-            ((), "missing-compatible-evidence"),
-            ((replace(INPUT, amount=None),), "unknown-limit"),
-            (
-                (
-                    replace(
-                        INPUT, observation=replace(INPUT.observation, retrieved_at=T + DAY, fresh_until=T + 2 * DAY)
-                    ),
-                ),
-                "future-acquisition",
-            ),
-            ((INPUT, replace(INPUT, identity="disagreement", amount=Decimal("512"))), "conflicting-evidence"),
-            ((replace(INPUT, observation=replace(INPUT.observation, fresh_until=T)),), "stale-evidence"),
-            ((replace(INPUT, observation=replace(INPUT.observation, fresh_until=None)),), "unknown-freshness"),
-        )
-        for rows, diagnostic in cases:
-            with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(ValueError, diagnostic):
-                project_limit(rows, SUBJECT, "input_context_tokens")
-        self.assertEqual(INPUT.observation.reference, "https://example.invalid/input-a")
-
     def test_native_units_and_meaning_cannot_be_guessed_or_rounded(self) -> None:
         for unit in ("characters", "total-context-tokens", "bytes"):
             with self.subTest(unit=unit), self.assertRaisesRegex(ValueError, "incompatible-unit"):

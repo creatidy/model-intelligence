@@ -30,7 +30,7 @@ from model_intelligence.evidence import (
     Terms,
 )
 from model_intelligence.operator import canonical, snapshot
-from model_intelligence.producer import publish, record_refresh_status
+from model_intelligence.producer import publish, record_refresh_status, retained
 from model_intelligence.zai import normalize
 
 
@@ -103,7 +103,10 @@ class PortableOperatorTests(unittest.TestCase):
         public = normalize(captures())
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            _ = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=262144)
+            reference = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=262144)
+            stored = retained(root, max_bytes=262144)
+            assert stored is not None
+            self.assertEqual((stored[1], stored[2]), (reference, public))
             view = snapshot(root, instance="owned", at=T, max_bytes=262144)
             receipt = receive(None, canonical(view), max_bytes=262144)
             self.assertEqual(receipt.disposition, "accepted")

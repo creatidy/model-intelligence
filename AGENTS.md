@@ -58,6 +58,44 @@ repository checkout supplies its local commands/agents/rules. A missing native
 agent/task is an engineering blocker requiring bounded authorized remediation, not
 permission to substitute parent self-review or external orchestration.
 
+## Testing Policy
+
+This policy applies to human contributors and coding agents. Write the minimum
+sufficient set of reliable, maintainable tests. Every test must protect against a
+plausible defect, regression or violation of an established contract.
+
+- Verify externally observable behavior, requirements, invariants, state
+  transitions and meaningful failure modes, not incidental or private
+  implementation details merely because they are accessible.
+- Do not test static documentation, Markdown formatting, configuration literals,
+  cron expressions, dependency behavior or framework functionality unless they
+  represent an explicit and meaningful system contract.
+- Do not reproduce production logic in assertions. Limit mocks to where they are
+  needed; a test that primarily checks mock setup or invocation order offers weak
+  evidence of system correctness.
+- Choose the strongest relevant evidence at a reasonable maintenance cost. Use
+  unit, integration or end-to-end testing, schema validation, static analysis or
+  another existing verification mechanism as appropriate. Extend or reuse existing
+  tests before adding new ones; do not add infrastructure, dependencies, fixtures or
+  abstractions without a demonstrated need.
+- Do not test hypothetical requirements or unsupported use cases. Requirements and
+  approved contracts take precedence over incidental behavior in tests; tests do
+  not establish new product requirements.
+- Review necessity, independence, reliability and maintenance cost, not just
+  whether tests pass. Coverage percentages and counts of tests, assertions or passes
+  are not evidence of correctness by themselves. Removing redundant or low-value
+  tests is a legitimate improvement; preserve distinct failure paths, known
+  regressions and accepted verification gates under `.kilo/rules/validation.md`.
+
+Before introducing a new test, answer:
+
+1. What plausible defect would this test detect?
+2. Why would that defect matter?
+3. Is the defect already detected by an existing verification mechanism?
+4. Is this the simplest reliable way to detect it?
+
+If there is no satisfactory answer, do not introduce the test.
+
 ## Independent Review — Conversational Independence
 
 An independent review MUST use a fresh, separate reviewer session without the

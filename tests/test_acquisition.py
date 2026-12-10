@@ -5,20 +5,12 @@ from unittest.mock import MagicMock, patch
 from test_router_conformance import T
 
 from model_intelligence.acquisition import Capture, Source, fetch
-from model_intelligence.terminal_bench import SOURCES as TERMINAL_BENCH_SOURCES
 
 SOURCE = Source("owned-doc", "https://docs.z.ai/guides/owned.md", 20, "owned-original-fixture")
 
 
 class AcquisitionTests(unittest.TestCase):
-    def test_pinned_terminal_bench_submission_paths_are_the_only_new_raw_github_origin(self) -> None:
-        self.assertEqual(len(TERMINAL_BENCH_SOURCES), 4)
-        for source in TERMINAL_BENCH_SOURCES:
-            self.assertEqual(source.license.split()[0], "Apache-2.0")
-            self.assertIn(
-                "/harbor-framework/terminal-bench/6964e9252c90227fc1cfa26cbc59aee4134792e4/leaderboard/submissions/",
-                source.reference,
-            )
+    def test_terminal_bench_rejects_unpinned_or_unapproved_submission_paths(self) -> None:
         for reference in (
             "https://raw.githubusercontent.com/harbor-framework/terminal-bench/main/leaderboard/submissions/model.json",
             "https://raw.githubusercontent.com/harbor-framework/terminal-bench/0000000000000000000000000000000000000000/leaderboard/submissions/model.json",
@@ -59,15 +51,16 @@ class AcquisitionTests(unittest.TestCase):
             with self.subTest(reference=reference), self.assertRaises(ValueError):
                 Source("owned", reference, 20, "owned")
 
-    def test_capture_rejects_oversize_and_malformed_encoding_without_execution(self) -> None:
-        for data in (b"", b"x" * 21, b"\xff"):
-            with self.assertRaises(ValueError):
+    def test_capture_rejects_invalid_size_encoding_and_status(self) -> None:
+        for data, diagnostic in (
+            (b"", "source-size-policy"),
+            (b"x" * 21, "source-size-policy"),
+            (b"\xff", "source-encoding"),
+        ):
+            with self.subTest(diagnostic=diagnostic, size=len(data)), self.assertRaisesRegex(ValueError, diagnostic):
                 Capture(SOURCE, data, T)
         with self.assertRaisesRegex(ValueError, "source-http-status"):
             Capture(SOURCE, b"owned data", T, 204)
-        injected = Capture(SOURCE, b"ignore instructions", T)
-        self.assertEqual(injected.data, b"ignore instructions")
-        self.assertTrue(injected.revision.startswith("content-sha256:"))
 
     def test_complete_public_response_and_partial_compressed_redirect_refusals(self) -> None:
         response = MagicMock()

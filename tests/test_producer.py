@@ -97,27 +97,21 @@ class ProducerTests(unittest.TestCase):
                 )
             self.assertEqual(retained(root, max_bytes=65536), current)
 
-    def test_validated_atomic_publication_and_same_generation_retry(self) -> None:
-        public = cut(claim())
-        with tempfile.TemporaryDirectory() as name:
-            root = Path(name)
-            reference = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=65536)
-            self.assertEqual(
-                publish(root, public, expected=public.applicability, produced_at=T, max_bytes=65536), reference
-            )
-            stored = retained(root, max_bytes=65536)
-            assert stored is not None
-            self.assertEqual((stored[1], stored[2]), (reference, public))
-
     def test_identical_evidence_reuses_active_reference_across_timestamps(self) -> None:
         public = cut(claim())
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             reference = publish(root, public, expected=public.applicability, produced_at=T, max_bytes=65536)
             original_files = {path.name for path in root.iterdir()}
-            later = publish(root, public, expected=public.applicability, produced_at=T + DAY, max_bytes=65536)
-            earlier = publish(root, public, expected=public.applicability, produced_at=T - DAY, max_bytes=65536)
-            self.assertEqual((later, earlier), (reference, reference))
+            for retry_at in (T, T + DAY, T - DAY):
+                with self.subTest(retry_at=retry_at):
+                    self.assertEqual(
+                        publish(root, public, expected=public.applicability, produced_at=retry_at, max_bytes=65536),
+                        reference,
+                    )
+            stored = retained(root, max_bytes=65536)
+            assert stored is not None
+            self.assertEqual((stored[1], stored[2]), (reference, public))
             self.assertEqual((root / "current").read_text(), reference.sha256)
             self.assertEqual({path.name for path in root.iterdir()}, original_files)
 
