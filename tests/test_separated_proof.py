@@ -245,14 +245,17 @@ class OverrideLifecycleTests(unittest.TestCase):
         self.assertEqual(offer(after, DEC).overrides, ())
 
     def test_shortening_extension_term_change_and_no_resurrection(self) -> None:
-        for end, terms in ((NOW, Terms(price=SALE)), (DEC, Terms(price=NEXT))):
-            with self.subTest(end=end):
-                revision = promo("r", version=NOW, end=end, terms=terms, revises="p")
-                data = evidence(base(), promo(end=DEC), revision)
+        for old_end, new_end, price in ((DEC, NOW, SALE), (NOV, DEC, NEXT)):
+            with self.subTest(old_end=old_end, new_end=new_end):
+                revision = promo("r", version=NOW, end=new_end, terms=Terms(price=price), revises="p")
+                data = evidence(base(), promo(end=old_end), revision)
                 self.assertEqual(offer(data, NOW - timedelta(seconds=1)).overrides[0].claim_id, "p")
-                self.assertEqual(offer(data).terms.price, PRICE if end == NOW else NEXT)
-                self.assertEqual(offer(data, end).terms, NORMAL)
-                self.assertEqual(offer(data, end).overrides, ())
+                self.assertEqual(offer(data).terms.price, PRICE if new_end == NOW else NEXT)
+                if new_end > old_end:
+                    self.assertEqual(offer(data, old_end).overrides, (revision,))
+                    self.assertEqual(offer(data, old_end).terms.price, NEXT)
+                self.assertEqual(offer(data, new_end).terms, NORMAL)
+                self.assertEqual(offer(data, new_end).overrides, ())
 
     def test_revision_of_window_has_separate_version_boundary(self) -> None:
         revision = promo("r", version=NOW, start=NOV, end=DEC, revises="p")

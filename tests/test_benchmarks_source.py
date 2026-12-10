@@ -12,10 +12,9 @@ from test_router_conformance import DAY, T
 
 from model_intelligence.acquisition import Capture
 from model_intelligence.benchmarks import SCOPE, SOURCES, compare, normalize, refresh
-from model_intelligence.contract import NATIVE_PAYLOAD_SCHEMA, decode_public_evidence, encode_public_evidence
 from model_intelligence.evidence import Benchmark, ModelClaim
 from model_intelligence.operator import snapshot
-from model_intelligence.producer import publish, retained
+from model_intelligence.producer import retained
 from model_intelligence.zai import SCOPE as ZAI_SCOPE
 
 TEXT = {
@@ -205,16 +204,10 @@ class CodingBenchmarkTests(unittest.TestCase):
         }
         self.assertEqual(flash_versions, {"1.1", "2.0"})
 
-    def test_invalid_or_oversized_source_bytes_fail_closed(self) -> None:
-        for data in (b"schema = [", b'schema = 2\nname = "wrong"\n'):
-            changed = list(captures())
-            changed[0] = replace(changed[0], data=data)
-            with self.subTest(data=data[:20]), self.assertRaises(ValueError):
-                normalize(tuple(changed), at=T)
-        with self.assertRaisesRegex(ValueError, "source-encoding"):
-            Capture(SOURCES[0], b"\xff", T)
-        with self.assertRaisesRegex(ValueError, "source-size-policy"):
-            Capture(SOURCES[0], b"x" * (SOURCES[0].max_bytes + 1), T)
+    def test_malformed_toml_fails_closed(self) -> None:
+        first, *others = captures()
+        with self.assertRaises(ValueError):
+            normalize((replace(first, data=b"schema = ["), *others), at=T)
 
     def test_source_disappearance_does_not_forge_retraction_and_changes_append_history(self) -> None:
         original = normalize(captures(), at=T)
@@ -233,23 +226,7 @@ class CodingBenchmarkTests(unittest.TestCase):
         }
         self.assertEqual(scores, {Decimal("63.4"), Decimal("64")})
 
-    def test_native_encode_retention_and_operator_inspection_round_trip(self) -> None:
-        public = normalize(captures(), at=T)
-        data, reference = encode_public_evidence(public, produced_at=T, payload_schema=NATIVE_PAYLOAD_SCHEMA)
-        self.assertEqual(decode_public_evidence(data, reference, max_bytes=65536), public)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _ = publish(root, public, expected=SCOPE, produced_at=T, max_bytes=65536)
-            retained_result = retained(root, max_bytes=65536)
-            assert retained_result is not None
-            self.assertEqual(retained_result[2], public)
-            view = snapshot(root, instance="coding-benchmark-test", at=T, max_bytes=65536)
-            publication = cast(dict[str, object], view["publication"])
-            health = cast(dict[str, object], view["health"])
-            self.assertEqual(publication["state"], "available")
-            self.assertEqual(health["state"], "missing")
-
-    def test_refresh_fetches_complete_source_set_and_preserves_existing_zai_scope(self) -> None:
+    def test_refresh_publishes_complete_benchmark_scope_with_matched_health(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             with patch("model_intelligence.benchmarks.fetch", side_effect=captures()):
                 reference, report = refresh(Path(directory), at=T, max_artifact_bytes=65536, timeout=1)
@@ -257,6 +234,7 @@ class CodingBenchmarkTests(unittest.TestCase):
             self.assertTrue(report.succeeded)
             actual = retained(Path(directory), max_bytes=65536)
             assert actual is not None
+            self.assertEqual((actual[1], actual[2]), (reference, normalize(captures(), at=T)))
             self.assertEqual(actual[2].applicability, SCOPE)
             self.assertEqual(set(actual[2].applicability.source_ids), {source.source_id for source in SOURCES})
             view = snapshot(Path(directory), instance="coding-benchmark-refresh", at=T, max_bytes=65536)

@@ -39,6 +39,7 @@ def main() -> None:
         from model_intelligence.producer import import_legacy, retained
 
         assert metadata["Summary"] == "Public AI ecosystem evidence, provenance and immutable publication"
+        assert metadata["Requires-Python"] == ">=3.12"
         assert files("model_intelligence").joinpath("INSTALLATION.md").is_file()
         info = distribution("model-intelligence")
         notices = [path for path in info.files or () if path.name == "NOTICE"]

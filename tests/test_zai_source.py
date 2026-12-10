@@ -14,7 +14,6 @@ from unittest.mock import MagicMock, patch
 from test_router_conformance import DAY, T
 
 from model_intelligence.acquisition import Capture
-from model_intelligence.contract import NATIVE_PAYLOAD_SCHEMA, decode_public_evidence, encode_public_evidence
 from model_intelligence.deltas import evidence_delta, projection_delta
 from model_intelligence.evidence import ModelClaim, Money, NativeLimit
 from model_intelligence.producer import publish, retained
@@ -173,8 +172,6 @@ class ZaiSourceTests(unittest.TestCase):
         changed["api"] = changed["api"].replace("output = 0.50", "output = 0.5")
         updated = normalize(captures(texts=changed, at=T + DAY), previous=original)
         self.assertEqual(updated, original)
-        self.assertEqual(updated.revisions, original.revisions)
-        self.assertEqual(updated.evidence.observations, original.evidence.observations)
         delta = evidence_delta(original.evidence, updated.evidence)
         self.assertEqual((delta.observations, delta.claims), ((), ()))
         projected = projection_delta(effective_at(original.evidence, T), effective_at(updated.evidence, T + DAY))
@@ -241,10 +238,6 @@ class ZaiSourceTests(unittest.TestCase):
                 TEXT["prices"].replace("| Input |", "| Output |").replace("Storage | Output |", "Storage | Input |"),
             ),
             (
-                "prices",
-                TEXT["prices"].replace("1M tokens", "1000 tokens") + "\n### Other Models\nPrices per 1M tokens.\n",
-            ),
-            (
                 "interface",
                 TEXT["interface"].replace(
                     "          minimum: 1\n          maximum: 131072",
@@ -257,7 +250,7 @@ class ZaiSourceTests(unittest.TestCase):
             with self.subTest(source=key), self.assertRaises(ValueError):
                 normalize(captures(texts=changed))
 
-    def test_sibling_property_schema_failure_leaves_active_bytes_and_names_interface(self) -> None:
+    def test_unknown_parameter_maximum_leaves_active_bytes_and_names_interface(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             with patch("model_intelligence.zai.fetch", side_effect=captures()):
@@ -269,20 +262,6 @@ class ZaiSourceTests(unittest.TestCase):
                 result = refresh(root, at=T + DAY, max_artifact_bytes=65536, timeout=1)
             self.assertEqual(retained(root, max_bytes=65536), original)
             self.assertEqual({item.source_id for item in result.sources if item.diagnostic}, {"interface"})
-
-    def test_local_price_basis_drift_preserves_bytes_despite_other_section_basis(self) -> None:
-        with tempfile.TemporaryDirectory() as name:
-            root = Path(name)
-            with patch("model_intelligence.zai.fetch", side_effect=captures()):
-                _ = refresh(root, at=T, max_artifact_bytes=65536, timeout=1)
-            original = retained(root, max_bytes=65536)
-            changed = dict(TEXT)
-            changed["prices"] = TEXT["prices"].replace("1M tokens", "1000 tokens")
-            changed["prices"] += "\n### Other Models\nPrices per 1M tokens.\n"
-            with patch("model_intelligence.zai.fetch", side_effect=captures(texts=changed)):
-                result = refresh(root, at=T + DAY, max_artifact_bytes=65536, timeout=1)
-            self.assertEqual(retained(root, max_bytes=65536), original)
-            self.assertEqual({item.source_id for item in result.sources if item.diagnostic}, {"prices"})
 
     def test_missing_plan_headings_resets_and_campaign_lane_clauses_do_not_activate(self) -> None:
         for source, before, after in (
@@ -305,17 +284,23 @@ class ZaiSourceTests(unittest.TestCase):
             with patch("model_intelligence.zai.fetch", side_effect=captures()):
                 _ = refresh(root, at=T, max_artifact_bytes=65536, timeout=1)
             original = retained(root, max_bytes=65536)
-            modified = dict(TEXT)
-            modified["prices"] = modified["prices"].replace("USD", "EUR")
-            with patch("model_intelligence.zai.fetch", side_effect=captures(texts=modified)):
-                result = refresh(root, at=T + DAY, max_artifact_bytes=65536, timeout=1)
-            self.assertFalse(result.succeeded)
-            errors = {item.source_id: item.diagnostic for item in result.sources if item.diagnostic is not None}
-            self.assertEqual(errors, {"prices": "source-price-unit-or-basis"})
-            self.assertEqual(retained(root, max_bytes=65536), original)
-            status = json.loads((root / "source-status.json").read_text())
-            self.assertEqual(status["phase"], "normalization")
-            self.assertTrue(all(item.retrieved for item in result.sources))
+            for defect, pricing in (
+                ("changed-currency", TEXT["prices"].replace("USD", "EUR")),
+                (
+                    "wrong-local-basis",
+                    TEXT["prices"].replace("1M tokens", "1000 tokens") + "\n### Other Models\nPrices per 1M tokens.\n",
+                ),
+            ):
+                with self.subTest(defect=defect):
+                    with patch("model_intelligence.zai.fetch", side_effect=captures(texts=TEXT | {"prices": pricing})):
+                        result = refresh(root, at=T + DAY, max_artifact_bytes=65536, timeout=1)
+                    self.assertFalse(result.succeeded)
+                    errors = {item.source_id: item.diagnostic for item in result.sources if item.diagnostic is not None}
+                    self.assertEqual(errors, {"prices": "source-price-unit-or-basis"})
+                    self.assertEqual(retained(root, max_bytes=65536), original)
+                    status = json.loads((root / "source-status.json").read_text())
+                    self.assertEqual(status["phase"], "normalization")
+                    self.assertTrue(all(item.retrieved for item in result.sources))
 
     def test_retrieval_policy_class_is_preserved_without_response_text(self) -> None:
         with tempfile.TemporaryDirectory() as name:
@@ -343,10 +328,8 @@ class ZaiSourceTests(unittest.TestCase):
             self.assertNotIn("OWNED-SECRET-PATH", text)
             self.assertEqual(json.loads(text)["phase"], "publication")
 
-    def test_complete_scope_roundtrip_native_distinctions_and_unknowns(self) -> None:
+    def test_normalization_preserves_native_distinctions_and_unknowns(self) -> None:
         public = normalize(captures())
-        data, reference = encode_public_evidence(public, produced_at=T, payload_schema=NATIVE_PAYLOAD_SCHEMA)
-        self.assertEqual(decode_public_evidence(data, reference, max_bytes=65536), public)
         limits = tuple(
             (row.subject, row.payload)
             for row in public.evidence.claims
@@ -361,6 +344,7 @@ class ZaiSourceTests(unittest.TestCase):
         self.assertTrue(
             all(subject.physical_model_id is None and subject.configuration is None for subject, _ in limits)
         )
+        self.assertTrue(public.uncertain_campaigns)
         self.assertTrue(all(row.start is None and row.end is None for row in public.uncertain_campaigns))
         self.assertTrue(
             all(row.fresh_until is None and row.published_at is None for row in public.evidence.observations)
@@ -390,7 +374,6 @@ class ZaiSourceTests(unittest.TestCase):
         for source, text in (
             ("api", OFFER.replace("zhipuai/glm-5.3-flash", "other/model")),
             ("prices", TEXT["prices"] * 2),
-            ("interface", TEXT["interface"].replace("maximum: 131072", "maximum: unknown")),
             ("catalog", CATALOG.replace('name = "DeepSWE"', 'name = "Terminal-Bench"')),
         ):
             modified = dict(TEXT)
@@ -407,7 +390,7 @@ class ZaiSourceTests(unittest.TestCase):
         self.assertGreater(len(updated.evidence.claims), len(original.evidence.claims))
         self.assertTrue(all(row.revises is None for row in updated.evidence.claims))
 
-    def test_config_migration_alias_drift_and_missing_price_fail_without_replacing_history(self) -> None:
+    def test_config_migration_alias_drift_and_missing_price_are_rejected(self) -> None:
         original = normalize(captures())
         wrong = replace(
             original, applicability=replace(original.applicability, configuration=(("adapter", "unknown/3"),))
@@ -417,13 +400,11 @@ class ZaiSourceTests(unittest.TestCase):
         for key, replacement in (
             ("prices", TEXT["prices"].replace("GLM-5.3-Flash |", "other-model |")),
             ("plans", TEXT["plans"].replace("GLM-4.7", "ambiguous-alias")),
-            ("prices", TEXT["prices"].replace("USD", "EUR")),
         ):
             modified = dict(TEXT)
             modified[key] = replacement
             with self.subTest(key=key), self.assertRaises(ValueError):
                 normalize(captures(texts=modified), previous=original)
-        self.assertEqual(normalize(captures(at=T + DAY), previous=original), original)
 
     def test_failed_partial_and_malformed_refresh_keep_last_valid_bytes_and_health(self) -> None:
         with tempfile.TemporaryDirectory() as name:

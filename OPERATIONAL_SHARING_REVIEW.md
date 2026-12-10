@@ -138,8 +138,9 @@ incorporated reuse terms were not independently verified. No GDPR/compliance cla
 These original policy examples specify expected behavior for a future separately
 agreed path; they are not accepted transport fields or executed privacy enforcement.
 Today all operational sharing remains disabled, including the positive proposal.
-Only current MI public-artifact independence, mathematical confounding and the
-owned hash example are executable in `tests/test_operational_sharing_review.py`.
+The confounding and owned hash examples are executable in
+`tests/test_operational_sharing_review.py`. The existing public producer and
+consumer tests exercise publication without any optional sharing or consent input.
 
 | Case | Owned synthetic condition | Expected diagnostic / disposition |
 | --- | --- | --- |
