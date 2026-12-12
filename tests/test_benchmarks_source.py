@@ -11,7 +11,7 @@ from unittest.mock import patch
 from test_router_conformance import DAY, T
 
 from model_intelligence.acquisition import Capture
-from model_intelligence.benchmarks import SCOPE, SOURCES, compare, normalize, refresh
+from model_intelligence.benchmarks import SCOPE, SOURCES, compare, normalize, reasoning_report, refresh
 from model_intelligence.evidence import Benchmark, ModelClaim
 from model_intelligence.operator import snapshot
 from model_intelligence.producer import retained
@@ -56,6 +56,31 @@ def benchmark(claim: ModelClaim) -> Benchmark:
 
 
 class CodingBenchmarkTests(unittest.TestCase):
+    def test_persistent_is_neither_a_fixed_level_nor_an_unspecified_binding(self) -> None:
+        def report(
+            variant: str | None, effort: str | None = None, interface: str = "responses"
+        ) -> dict[str, str | None]:
+            return reasoning_report(
+                source="openai", model_id="openai/gpt-6.3-astra", interface=interface, variant=variant, effort=effort
+            )
+
+        persistent = report("persistent")
+        self.assertEqual(persistent["reasoning_mode"], "persistent")
+        self.assertEqual(persistent["reasoning_effort"], "INAPPLICABLE")
+        fixed = report(None, "high")
+        self.assertEqual((fixed["reasoning_mode"], fixed["reasoning_effort"]), ("fixed", "high"))
+        self.assertEqual(report(None)["reasoning_effort"], "UNKNOWN")
+        self.assertEqual(report("persistent", interface="chat")["reasoning_mode"], "UNKNOWN")
+        opaque = report("experimental max effort")
+        self.assertEqual(opaque["variant"], "experimental max effort")
+        self.assertEqual(opaque["reasoning_effort"], "UNKNOWN")
+        with self.assertRaises(ValueError):
+            report("persistent", "max")
+        changed = dict(TEXT)
+        changed["models-dev:luna"] = changed["models-dev:luna"].replace("max effort", "persistent")
+        with self.assertRaisesRegex(ValueError, "research-only-mode"):
+            normalize(captures(texts=changed), at=T)
+
     def test_pinned_subset_is_separate_from_zai_and_preserves_native_claims(self) -> None:
         self.assertNotEqual(SCOPE, ZAI_SCOPE)
         public = normalize(captures(), at=T)

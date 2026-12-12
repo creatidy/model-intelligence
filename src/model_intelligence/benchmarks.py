@@ -148,12 +148,61 @@ def _citation(value: object, source: str) -> str:
     return text
 
 
+def reasoning_report(
+    *, source: str, model_id: str, interface: str | None, variant: str | None, effort: str | None = None
+) -> dict[str, str | None]:
+    """Offline labels only, not a Model or wire binding. Keep every raw identity axis.
+
+    OpenAI Responses, checked 2026-12-12:
+    https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    https://developers.openai.com/api/docs/guides/persistent-reasoning
+    The label describes a mode, not proof of request validity, clock or deadline.
+    """
+    mode = level = "UNKNOWN"
+    if (source, model_id, interface) == ("openai", "openai/gpt-6.3-astra", "responses"):
+        levels = {"low", "medium", "high", "xhigh", "max"}
+        if variant == "persistent":
+            if effort is not None:
+                raise ValueError("source-conflicting-effort")
+            mode, level = "persistent", "INAPPLICABLE"
+        elif variant in levels or variant is None or variant == "fixed":
+            if variant in levels and effort is not None and variant != effort:
+                raise ValueError("source-conflicting-effort")
+            explicit = effort if effort is not None else variant
+            if explicit is not None and explicit in levels:
+                mode, level = "fixed", explicit
+            elif variant == "fixed":
+                mode = "fixed"
+        elif re.search(r"\bpersistent\b", variant, re.IGNORECASE) and (
+            effort is not None or _VARIANT_EFFORT.search(variant)
+        ):
+            raise ValueError("source-conflicting-effort")
+    return {
+        "source": source,
+        "model_id": model_id,
+        "interface": interface,
+        "variant": variant,
+        "raw_effort": effort,
+        "reasoning_mode": mode,
+        "reasoning_effort": level,
+    }
+
+
 def _model(model_id: str, variant: str | None) -> Model:
     effort_values = [] if variant is None else _VARIANT_EFFORT.findall(variant)
     efforts = {value.lower() for value in effort_values}
     if len(efforts) > 1:
         raise ValueError("source-conflicting-effort")
-    effort = next(iter(efforts), None)
+    # Historical models.dev records have no API interface. Only retain the
+    # exact reported labels at this pin; arbitrary prose is not an effort.
+    if variant and re.search(r"\bpersistent\b", variant, re.IGNORECASE):
+        raise ValueError("source-research-only-mode")
+    pinned = {
+        "openai/gpt-6-luna": {"max effort"},
+        "zhipuai/glm-5.3-flash": {"max effort"},
+        "zhipuai/glm-5.3": {"max effort; 6h timeout; 400K context", "max effort; modified anti-cheat checks"},
+    }
+    effort = "max" if variant is not None and variant in pinned.get(model_id, set()) else None
     provider, provider_model_id = model_id.split("/", 1)
     return Model(
         model_id=model_id,
