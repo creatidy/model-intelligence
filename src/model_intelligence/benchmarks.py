@@ -421,6 +421,15 @@ def compare(public: PublicEvidence) -> dict[str, object]:
                 missing: list[str] = []
                 differences: list[str] = []
                 varied: list[str] = []
+                if same_model:
+                    for field in ("provider_id", "provider_model_id", "revision", "physical_model_id"):
+                        a, b = getattr(claim.subject, field), getattr(peer.subject, field)
+                        if a is None and b is None:
+                            continue
+                        if _unknown(a) or _unknown(b):
+                            missing.append(f"subject.{field}")
+                        elif a != b:
+                            differences.append(f"subject.{field}")
                 for key in sorted(current.keys() | other.keys()):
                     left, right = current.get(key), other.get(key)
                     if _unknown(left) or _unknown(right):

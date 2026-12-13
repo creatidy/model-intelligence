@@ -178,14 +178,18 @@ class CodingBenchmarkTests(unittest.TestCase):
             data = json.dumps({**context, **changes})
             return replace(claim, claim_id=name, payload=replace(benchmark(claim), configuration=data, unit="%"))
 
+        glm = replace(glm, subject=replace(glm.subject, revision="r1"))
         high = row(glm, "high", variant="high effort")
+        high = replace(high, subject=replace(high.subject, configuration=(("reasoning_effort", "high"),)))
         claims = (
             row(glm, "base"),
             row(flash, "matched"),
             row(flash, "duplicate"),
             row(flash, "different", dataset="B"),
             row(flash, "missing", sampling="UNKNOWN"),
-            replace(high, subject=replace(high.subject, configuration=(("reasoning_effort", "high"),))),
+            high,
+            replace(high, claim_id="changed", subject=replace(high.subject, revision="r2")),
+            replace(high, claim_id="partial", subject=replace(high.subject, physical_model_id="p1")),
         )
         result = compare(replace(public, evidence=replace(public.evidence, claims=claims)))
         records = [
@@ -193,7 +197,9 @@ class CodingBenchmarkTests(unittest.TestCase):
         ]
         base = next(r for r in records if r["claim_id"] == "base")
         peers = {p["claim_id"]: p for p in cast(list[dict[str, object]], base["peers"])}
-        self.assertEqual(len(peers), 4)
+        self.assertEqual(len(peers), 6)
+        self.assertEqual(peers["changed"]["status"], "mismatch")
+        self.assertEqual(peers["partial"]["status"], "insufficient")
         self.assertEqual(peers["different"]["differences"], ["dataset"])
         self.assertEqual(peers["different"]["status"], "mismatch")
         self.assertEqual(peers["missing"]["status"], "insufficient")
