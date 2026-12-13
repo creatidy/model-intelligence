@@ -143,17 +143,69 @@ class CodingBenchmarkTests(unittest.TestCase):
         luna_config = cast(dict[str, object], luna["configuration"])
         self.assertEqual((luna["value"], luna["unit"], luna_config["harness"]), ("66.6", "UNKNOWN", None))
         self.assertEqual(luna_config["evaluator"], "UNKNOWN")
-        self.assertIn("metric labels differ", cast(str, luna["comparability"]))
+        self.assertIn("metric", cast(list[dict[str, list[str]]], luna["peers"])[0]["differences"])
         glm_records = cast(list[dict[str, object]], candidates["zhipuai/glm-5.3"]["benchmarks"])
         flash_records = cast(list[dict[str, object]], candidates["zhipuai/glm-5.3-flash"]["benchmarks"])
         glm_deepswe = next(record for record in glm_records if record["benchmark"] == "DeepSWE")
         flash_deepswe = flash_records[0]
-        self.assertEqual(glm_deepswe["same_reported_configuration_peers"], ["GLM-5.3-Flash"])
-        self.assertIn("native unit", cast(str, glm_deepswe["comparability"]))
-        self.assertEqual(flash_deepswe["same_reported_configuration_peers"], ["GLM-5.3"])
+        self.assertEqual(glm_deepswe["same_reported_configuration_peers"], [])
+        peers = cast(list[dict[str, object]], glm_deepswe["peers"])
+        flash_peer = next(p for p in peers if p["claim_id"] == flash_deepswe["claim_id"])
+        self.assertEqual(flash_peer["status"], "insufficient")
+        self.assertIn("unit", cast(list[str], flash_peer["missing"]))
+        self.assertEqual(flash_deepswe["same_reported_configuration_peers"], [])
         self.assertIn("No winner", cast(str, result["conclusion"]))
         self.assertNotIn("ranking", result)
         self.assertNotIn("recommendation", result)
+
+    def test_comparison_requires_evidence_except_for_named_variant_axes(self) -> None:
+        public = normalize(captures(), at=T)
+        models = {
+            c.subject.model_id: c
+            for c in public.evidence.claims
+            if isinstance(c, ModelClaim) and c.subject.provider_id == "zhipuai" and benchmark(c).name == "DeepSWE"
+        }
+        glm, flash = models["zhipuai/glm-5.3"], models["zhipuai/glm-5.3-flash"]
+        context = dict(
+            json.loads(benchmark(glm).configuration),
+            dataset="A",
+            sampling="all tasks once",
+            max_new_tokens="INAPPLICABLE",
+            variant="max effort",
+        )
+
+        def row(claim: ModelClaim, name: str, **changes: object) -> ModelClaim:
+            data = json.dumps({**context, **changes})
+            return replace(claim, claim_id=name, payload=replace(benchmark(claim), configuration=data, unit="%"))
+
+        glm = replace(glm, subject=replace(glm.subject, revision="r1"))
+        high = row(glm, "high", variant="high effort")
+        high = replace(high, subject=replace(high.subject, configuration=(("reasoning_effort", "high"),)))
+        claims = (
+            row(glm, "base"),
+            row(flash, "matched"),
+            row(flash, "duplicate"),
+            row(flash, "different", dataset="B"),
+            row(flash, "missing", sampling="UNKNOWN"),
+            high,
+            replace(high, claim_id="changed", subject=replace(high.subject, revision="r2")),
+            replace(high, claim_id="partial", subject=replace(high.subject, physical_model_id="p1")),
+        )
+        result = compare(replace(public, evidence=replace(public.evidence, claims=claims)))
+        records = [
+            r for c in cast(list[dict[str, list[dict[str, object]]]], result["candidates"]) for r in c["benchmarks"]
+        ]
+        base = next(r for r in records if r["claim_id"] == "base")
+        peers = {p["claim_id"]: p for p in cast(list[dict[str, object]], base["peers"])}
+        self.assertEqual(len(peers), 6)
+        self.assertEqual(peers["changed"]["status"], "mismatch")
+        self.assertEqual(peers["partial"]["status"], "insufficient")
+        self.assertEqual(peers["different"]["differences"], ["dataset"])
+        self.assertEqual(peers["different"]["status"], "mismatch")
+        self.assertEqual(peers["missing"]["status"], "insufficient")
+        self.assertEqual(peers["high"]["varied_axes"], ["reasoning_effort"])
+        self.assertEqual(peers["high"]["status"], "match")
+        self.assertEqual(base["same_reported_configuration_peers"], ["GLM-5.3-Flash"])
 
     def test_zero_is_a_score_but_null_or_missing_score_is_rejected(self) -> None:
         changed = dict(TEXT)
