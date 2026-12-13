@@ -335,6 +335,57 @@ def normalize(captures: tuple[Capture, ...], *, at: datetime, previous: PublicEv
     )
 
 
+def _settings(subject: Model, payload: Benchmark) -> dict[str, object]:
+    raw: dict[str, object] = json.loads(payload.configuration)
+    settings = {
+        key: value
+        for key, value in raw.items()
+        if not key.startswith("provider_configuration_") and key not in {"reported_source", "reported_date", "run_id"}
+    }
+    for key in (
+        "dataset",
+        "harness",
+        "evaluator",
+        "temperature",
+        "top_p",
+        "timeout",
+        "context_tokens",
+        "max_new_tokens",
+        "sampling",
+        "variant",
+    ):
+        settings.setdefault(key, None)
+    settings.update(version=payload.version, metric=payload.methodology, unit=payload.unit)
+    model = dict(subject.configuration or ())
+    effort = model.pop("reasoning_effort", None)
+    mode = model.pop("reasoning_mode", None)
+    if effort in {"low", "medium", "high", "xhigh", "max"} and mode in (None, "fixed"):
+        mode = "fixed"
+        if settings["variant"] in (effort, f"{effort} effort", "fixed") or (
+            settings["variant"] == "max effort; 6h timeout; 400K context"
+            and effort == "max"
+            and settings["timeout"] == "6h"
+            and settings["context_tokens"] == 400_000
+        ):
+            settings["variant"] = "mode-only"
+    elif mode == "persistent" and effort in (None, "INAPPLICABLE"):
+        effort = "INAPPLICABLE"
+        if settings["variant"] == "persistent":
+            settings["variant"] = "mode-only"
+    else:
+        effort = None
+    settings.update(reasoning_mode=mode, reasoning_effort=effort)
+    for field in ("channel", "interface_id", "interface_version", "interface_provider_id"):
+        if (value := getattr(subject, field)) is not None:
+            settings[f"subject.{field}"] = value
+    settings.update({f"model.{key}": value for key, value in model.items()})
+    return settings
+
+
+def _unknown(value: object) -> bool:
+    return value is None or (isinstance(value, str) and value.strip().upper() in {"", "UNKNOWN"})
+
+
 def compare(public: PublicEvidence) -> dict[str, object]:
     """Render an unranked evidence comparison; never normalize or choose a winner."""
     if public.applicability != SCOPE:
@@ -354,52 +405,48 @@ def compare(public: PublicEvidence) -> dict[str, object]:
             observation = next(
                 item for item in public.evidence.observations if item.observation_id == claim.observation_id
             )
-            peer_rows = [
-                (peer, peer_payload)
-                for peer, peer_payload in benchmark_claims
-                if peer.subject.model_id != model_id and peer_payload.name == payload.name
-            ]
-            same_version = [
-                (peer, peer_payload) for peer, peer_payload in peer_rows if peer_payload.version == payload.version
-            ]
-            same_metric = [
-                (peer, peer_payload)
-                for peer, peer_payload in same_version
-                if peer_payload.methodology == payload.methodology and peer_payload.unit == payload.unit
-            ]
+            current = _settings(claim.subject, payload)
+            peers: list[dict[str, object]] = []
             matching_context: list[str] = []
-            for peer, peer_payload in same_metric:
-                peer_configuration = json.loads(peer_payload.configuration)
-                configuration = json.loads(payload.configuration)
-                fields = (
-                    "harness",
-                    "evaluator",
-                    "temperature",
-                    "top_p",
-                    "timeout",
-                    "context_tokens",
-                    "max_new_tokens",
-                )
-                if all(configuration.get(field) == peer_configuration.get(field) for field in fields) and dict(
-                    claim.subject.configuration or ()
-                ) == dict(peer.subject.configuration or ()):
+            seen = {(claim.subject, payload)}
+            for peer, peer_payload in benchmark_claims:
+                if peer_payload.name != payload.name or (peer.subject, peer_payload) in seen:
+                    continue
+                seen.add((peer.subject, peer_payload))
+                other = _settings(peer.subject, peer_payload)
+                same_model = peer.subject.model_id == model_id
+                axes = {"reasoning_mode", "reasoning_effort"}
+                if same_model and all(current[key] == other[key] for key in axes | {"variant"}):
+                    continue
+                missing: list[str] = []
+                differences: list[str] = []
+                varied: list[str] = []
+                for key in sorted(current.keys() | other.keys()):
+                    left, right = current.get(key), other.get(key)
+                    if _unknown(left) or _unknown(right):
+                        missing.append(key)
+                    elif left != right or type(left) is not type(right):
+                        if same_model and key in axes:
+                            varied.append(key)
+                        else:
+                            differences.append(key)
+                status = "mismatch" if differences else "insufficient" if missing else "match"
+                if status == "match" and not same_model:
                     matching_context.append(model_names[peer.subject.model_id])
-            if matching_context:
-                comparability = (
-                    "same reported configuration with "
-                    + ", ".join(sorted(set(matching_context)))
-                    + "; native unit, exact task sampling and repeated-run uncertainty remain UNKNOWN"
+                peers.append(
+                    {
+                        "claim_id": peer.claim_id,
+                        "model_id": peer.subject.model_id,
+                        "kind": "variant" if same_model else "model",
+                        "status": status,
+                        "missing": missing,
+                        "differences": differences,
+                        "varied_axes": varied,
+                    }
                 )
-            elif peer_rows and not same_version:
-                comparability = "not comparable to selected peers: benchmark version differs"
-            elif same_version and not same_metric:
-                comparability = "not comparable to selected peers: source metric labels differ"
-            elif peer_rows:
-                comparability = "configuration match not established for selected peers"
-            else:
-                comparability = "no selected peer row for this benchmark"
             records.append(
                 {
+                    "claim_id": claim.claim_id,
                     "benchmark": payload.name,
                     "version": payload.version,
                     "metric": payload.methodology,
@@ -411,7 +458,10 @@ def compare(public: PublicEvidence) -> dict[str, object]:
                     "source_reference": observation.reference,
                     "source_revision": dict(public.revisions)[observation.observation_id],
                     "observed_at": observation.observed_at.isoformat() if observation.observed_at else None,
-                    "comparability": comparability,
+                    "peers": peers,
+                    "comparability": "See peer evidence; matched settings do not establish repeated-run certainty."
+                    if peers
+                    else "no selected peer row for this benchmark",
                     "same_reported_configuration_peers": sorted(set(matching_context)),
                 }
             )
