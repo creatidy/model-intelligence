@@ -39,6 +39,46 @@ cost-per-task field), token prices and median performance, but not individual
 benchmark scores. Its terms restrict use in third-party model selection
 products absent prior written consent (`AA_PRODUCT_USE_RIGHTS` is `UNVERIFIED`).
 
+### Artificial Analysis field check (2026-12-13 UTC)
+
+The [AA model page](https://artificialanalysis.ai/models/gpt-6-3-astra)
+and [site terms](https://artificialanalysis.ai/terms-of-use) were consulted,
+but no independently replayable snapshot is available. Treat public field
+availability by variant as unverified. No further automated access,
+redistribution or commercial rights assumed. No authenticated API call here.
+Current Free coverage, version, exact API slug conventions and per-task token
+counts in the API are unverified. A page-one miss with `has_more` is partial,
+not evidence of absence. Category names describe schema, not populated values.
+Bare family labels imply no effort or speed. The bounded name/slug pairs are
+diagnostic candidates only, not verified API identities or supported settings.
+
+Offline illustration using **only** `tests/test_aa_probe.py:payload` (synthetic
+schema fixture, no real measurements). From `tests/` with the project installed:
+
+```python
+import json
+from test_aa_probe import payload
+
+page = json.loads(payload())
+for row in page["data"]:
+    cost = row["artificial_analysis_intelligence_index_cost"] or {}
+    performance = row["performance"]
+    print(
+        {
+            "source": ("synthetic:payload", row["id"], page["pagination"]["page"]),
+            "index_version": page["intelligence_index_version"],
+            "variant": (row["model_creator"]["name"], row["name"], row["slug"]),
+            "USD/Index task": (cost.get("cost_per_task") or {}).get("total_cost"),
+            "median first answer token (s)": performance.get("median_time_to_first_answer_token_seconds"),
+            "median output tokens/s": performance.get("median_output_tokens_per_second"),
+            "USD/million input tokens": row["pricing"].get("price_1m_input_tokens"),
+        }
+    )
+```
+
+`None` means unknown, not zero. Units are fixture assumptions. Index costs
+are neither coding-run costs nor token prices. No values enter probe output.
+
 ## Candidate Evidence
 
 | Candidate | Available selected evidence | Tested configuration and provenance | Comparison status |

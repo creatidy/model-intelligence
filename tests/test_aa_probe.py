@@ -39,7 +39,10 @@ def payload() -> bytes:
                         "cost_per_task": {"total_cost": 0.1},
                     },
                     "pricing": {"price_1m_input_tokens": 1, "price_1m_output_tokens": 2},
-                    "performance": {"median_output_tokens_per_second": 2},
+                    "performance": {
+                        "median_output_tokens_per_second": 2,
+                        "median_time_to_first_answer_token_seconds": 0,
+                    },
                 },
                 {
                     "id": "synthetic-id-2",
@@ -68,6 +71,38 @@ def response(body: bytes | None = None, *, headers: Message | None = None) -> Ma
 
 
 class ArtificialAnalysisProbeTests(unittest.TestCase):
+    def test_partial_page_matches_only_consistent_creator_name_and_slug(self) -> None:
+        page = json.loads(payload())
+        template = page["data"][0]
+        page["data"] = [
+            dict(template, id=str(i), name=name, slug=slug)
+            for i, (name, slug) in enumerate(
+                (
+                    ("GPT-6.3 Astra (persistent)", "gpt-6-3-astra-persistent"),
+                    ("GPT-6.3 Astra (max)", "gpt-6-3-astra"),
+                    ("GPT-6.2 Sol (high)", "gpt-6-2-sol"),
+                    ("GPT-6.2 Astra (high)", "gpt-6-2-astra-high"),
+                    ("GPT-6.2 Astra (max)", "gpt-6-2-astra-fast"),
+                    ("GPT-6.2 Astra Healthcare", "gpt-6-2-astra"),
+                    ("GPT-6.3 Astra (persistent)", "gpt-6-3-astra-max"),
+                    ("GPT-6.2 Sol (max)", "gpt-6-2-solutions"),
+                )
+            )
+        ]
+        with patch("model_intelligence.aa_probe.build_opener") as opener:
+            opener.return_value.open.return_value = response(json.dumps(page).encode())
+            result = probe(api_key=SECRET)
+            self.assertTrue(result.has_more)
+            self.assertEqual(
+                result.candidate_records,
+                ("gpt-6.2-astra-high", "gpt-6.2-sol-high", "gpt-6.3-astra-max", "gpt-6.3-astra-persistent"),
+            )
+            template["performance"]["median_output_tokens_per_second"] = SECRET
+            opener.return_value.open.return_value = response(json.dumps(page).encode())
+            invalid = probe(api_key=SECRET)
+            self.assertEqual(invalid.outcome, "UNSUPPORTED_SCHEMA")
+            self.assertNotIn(SECRET, repr(invalid))
+
     def test_absent_credential_does_not_construct_or_send_request(self) -> None:
         with patch.dict("os.environ", {}, clear=True), patch("model_intelligence.aa_probe.build_opener") as opener:
             result = probe()

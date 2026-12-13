@@ -101,18 +101,43 @@ def _reject_json_constant(_value: str) -> NoReturn:
     raise ValueError("nonstandard-json-number")
 
 
-def _candidate(name: str, slug: str) -> tuple[str, ...]:
-    text = f"{name} {slug}".casefold().replace("_", "-")
-    matches: list[str] = []
-    if "gpt-6.1-sol" in text or "gpt-6-1-sol" in text:
-        matches.append("gpt-6.1-sol")
-    if "gpt-6-luna" in text and "max" in text:
-        matches.append("gpt-6-luna-max")
-    if "glm-5.3-flash" in text:
-        matches.append("glm-5.3-flash")
-    elif "glm-5.3" in text:
-        matches.append("glm-5.3")
-    return tuple(matches)
+_SELECTION = {
+    "GPT-6.1 Sol": "gpt-6.1-sol",
+    "GPT-6 Luna": "gpt-6-luna",
+    "GLM-5.3": "glm-5.3",
+    "GLM-5.3-Flash": "glm-5.3-flash",
+    "GPT-6.2 Astra": "gpt-6.2-astra",
+    "GPT-6.3 Astra": "gpt-6.3-astra",
+    "GPT-6.2 Sol": "gpt-6.2-sol",
+}
+
+
+def _candidate(name: str, slug: str, creator: object) -> tuple[str, ...]:
+    # Emit only allowlisted constants, never reflect authenticated strings.
+    for label, model in _SELECTION.items():
+        if creator != ("OpenAI" if label.startswith("GPT") else "Z.ai"):
+            continue
+        variants = ["", "low", "medium", "high", "xhigh", "max"]
+        if label == "GPT-6.3 Astra":
+            variants.append("persistent")
+        for variant in variants:
+            if label == "GPT-6 Luna" and variant != "max":
+                continue
+            expected = f"{label} ({variant})" if variant else label
+            if name.casefold() != expected.casefold():
+                continue
+            bases = {model, model.replace(".", "-")}
+            if variant:
+                bases |= {f"{base}-{variant}" for base in bases}
+            if slug.casefold().replace("_", "-") in bases:
+                if label in {"GPT-6.1 Sol", "GLM-5.3", "GLM-5.3-Flash"} or not variant:
+                    return (model,)
+                return (f"{model}-{variant}",)
+    return ()
+
+
+def _number(value: object) -> bool:
+    return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
 def _metadata(raw: bytes, status: int, headers: Message) -> ProbeResult:
@@ -163,6 +188,9 @@ def _metadata(raw: bytes, status: int, headers: Message) -> ProbeResult:
             for key in ("page", "page_size", "total_pages")
         )
         or type(pagination["has_more"]) is not bool
+        or pagination["page"] != 1
+        or pagination["has_more"] != (cast(int, pagination["total_pages"]) > 1)
+        or len(cast(list[object], rows)) > cast(int, pagination["page_size"])
     ):
         return ProbeResult("UNSUPPORTED_SCHEMA", True, status, tier, _headers(headers))
     hits: set[str] = set()
@@ -200,6 +228,9 @@ def _metadata(raw: bytes, status: int, headers: Message) -> ProbeResult:
                     unsupported_fields=("nested-model-record",),
                 )
             if field in _FIELD_CATEGORIES:
+                for key, metric in cast(dict[str, object], value).items():
+                    if key != "cost_per_task" and metric is not None and not _number(metric):
+                        return ProbeResult("UNSUPPORTED_SCHEMA", True, status, tier, _headers(headers))
                 categories.update(f"{field}.{key}" for key in cast(dict[str, object], value))
         cost = row["artificial_analysis_intelligence_index_cost"]
         if isinstance(cost, dict):
@@ -209,13 +240,19 @@ def _metadata(raw: bytes, status: int, headers: Message) -> ProbeResult:
             ):
                 return ProbeResult("UNSUPPORTED_SCHEMA", True, status, tier, _headers(headers))
             if isinstance(breakdown, dict):
+                total = cast(dict[str, object], breakdown)["total_cost"]
+                if total is not None and not _number(total):
+                    return ProbeResult("UNSUPPORTED_SCHEMA", True, status, tier, _headers(headers))
                 categories.update(
                     {
                         "artificial_analysis_intelligence_index_cost.cost_per_task",
                         "artificial_analysis_intelligence_index_cost.cost_per_task.total_cost",
                     }
                 )
-        hits.update(_candidate(cast(str, row["name"]), cast(str, row["slug"])))
+        creator = cast(dict[str, object] | None, row["model_creator"])
+        if creator is not None and not isinstance(creator.get("name"), str):
+            return ProbeResult("UNSUPPORTED_SCHEMA", True, status, tier, _headers(headers))
+        hits.update(_candidate(cast(str, row["name"]), cast(str, row["slug"]), (creator or {}).get("name")))
     return ProbeResult(
         "SUCCESS",
         True,
