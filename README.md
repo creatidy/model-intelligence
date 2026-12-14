@@ -244,6 +244,34 @@ do not characterize the existing Foundry WSL Router. Task fit remains
 continuity, and model capacity remain unverified. The cut grants no routing authority,
 model-defect attribution, or installed consumer acceptance.
 
+**Strata Compact admission ([#80](https://forgejo.creatidy.com/Creatidy/model-intelligence/issues/80)).**
+Neither #60 nor #62 supports a token allowance for `strata-local` on
+`server_direct_http`. To verify the historical #60 publication at MI
+`060158baf99cc0cbe263719fdb00241fb8e77d41`, run the #60 command above, then
+`sha256sum DIRECTORY/*.json` in a fresh output directory. The cut SHA-256 is
+`15c790ab5dc570d4b8ee6c59e795e7eaaef4c69bba947f951c55e58a443488a4`.
+
+In [#60](tools/strata_qwen4_compact.py), revision
+`351f55eaa07218d7d43b9d68cfcc56e3bd1b7af8` and `DIRECT_CONFIG` describe
+`qwen4-35b-a3b-custom-qwen4-35b-a3b-compact` on `direct-local-strata`
+(Strata `0.1.75.2`, `/v1/chat/completions`). The routed claims cover streaming
+and a tool round trip, not that revision. [#62](tools/strata_qwen4_compact_issue62.py)
+records direct usage and routed failures. Both cuts leave the publication channel
+and configuration unset and contain no `NativeLimit`.
+
+The [Router binding][sr80-binding] requires an exact channel and configuration
+match. Its [server configuration][sr80-config] requires explicit `reasoning_effort`
+for Strata; `enable_thinking=false` does not supply it. Even for an explicit-effort
+variant, what is missing is a public declaration or measurement establishing an
+allowance for that exact routed revision, interface and serving configuration.
+The [consumer][sr80-limit] needs a current `input-allowance` or `output-allowance`
+in tokens with matching subject, dimension and basis, known assertion and valid
+`fresh_until`. Neither usage nor configured context supplies those facts.
+
+[sr80-binding]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/073daee247069994a9001f9b71e17b6a2e3fc811/scarcity_router/mi_consumer.py#L139-L151
+[sr80-config]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/073daee247069994a9001f9b71e17b6a2e3fc811/scarcity_router/mi_server_config.py#L303-L309
+[sr80-limit]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/073daee247069994a9001f9b71e17b6a2e3fc811/scarcity_router/mi_consumer.py#L282-L351
+
 [strata-pilot]: https://forgejo.creatidy.com/Creatidy/scarcity-router/pulls/282
 [strata-sr]: https://forgejo.creatidy.com/Creatidy/scarcity-router/src/commit/d9df3db303773bc3c52b1978855e36c37ed03f53/scarcity_router/mi_consumer.py#L74-L110
 
